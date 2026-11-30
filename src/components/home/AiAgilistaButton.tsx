@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import AiAgilistaChat from "./AiAgilistaChat";
+import AiAgilistaChat, { type ChatSquadOption } from "./AiAgilistaChat";
 
-export default function AiAgilistaButton() {
+export default function AiAgilistaButton({ squads }: { squads: ChatSquadOption[] }) {
   const [isOpen, setIsOpen] = useState(false);
 
   return (
@@ -19,7 +19,7 @@ export default function AiAgilistaButton() {
         <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
       </button>
 
-      {isOpen && <AiAgilistaChat onClose={() => setIsOpen(false)} />}
+      {isOpen && <AiAgilistaChat squads={squads} onClose={() => setIsOpen(false)} />}
     </>
   );
 }

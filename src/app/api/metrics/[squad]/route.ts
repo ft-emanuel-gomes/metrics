@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSquadBySlug } from "@/config/squads";
+import { getSquad } from "@/services/squad-registry";
 import { createDashboardAdapter } from "@/adapters/adapter-factory";
 import { DataNotAvailableError } from "@/adapters/sprint-adapter-db";
 import { loadRawMeta, loadRawPeriod } from "@/services/s3-raw-storage";
@@ -16,7 +16,7 @@ export async function GET(
   { params }: { params: Promise<{ squad: string }> }
 ) {
   const { squad: slug } = await params;
-  const squad = getSquadBySlug(slug);
+  const squad = await getSquad(slug);
 
   if (!squad) {
     return NextResponse.json(

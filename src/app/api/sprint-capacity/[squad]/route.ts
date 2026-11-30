@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSquadBySlug } from "@/config/squads";
+import { getSquad } from "@/services/squad-registry";
 import { getAuthSession } from "@/services/auth-session";
 import { fetchSprintCapacity } from "@/services/sprint-capacity";
 import { fetchBacklogEstimate } from "@/services/backlog-estimate";
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ squad: string }> }) {
   const { squad: slug } = await params;
-  const squad = getSquadBySlug(slug);
+  const squad = await getSquad(slug);
   if (!squad) return NextResponse.json({ error: "SQUAD_NOT_FOUND" }, { status: 404 });
 
   // Mesmas regras de acesso da página do dashboard

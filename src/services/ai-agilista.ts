@@ -38,11 +38,11 @@ export async function callAgilista(
  * GUARDRAIL: Retorna dados completos (incluindo summary) pois não sai do sistema.
  */
 export async function buildJiraContext(slug: string): Promise<string> {
-  const { getSquadBySlug } = await import("@/config/squads");
+  const { getSquad } = await import("@/services/squad-registry");
   const { fetchWipIssues, fetchWipIssuesWithEstimates } = await import("@/services/jira-search");
   const { fetchActiveSprint } = await import("@/services/jira-sprints");
 
-  const squad = getSquadBySlug(slug);
+  const squad = await getSquad(slug);
   if (!squad) return "❌ Squad não encontrada.";
 
   try {

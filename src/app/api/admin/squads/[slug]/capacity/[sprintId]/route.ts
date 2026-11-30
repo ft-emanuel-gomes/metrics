@@ -9,7 +9,7 @@ type Ctx = { params: Promise<{ slug: string; sprintId: string }> };
 
 async function context(params: Ctx["params"]) {
   const { slug, sprintId } = await params;
-  const r = squadOr404(slug);
+  const r = await squadOr404(slug);
   if ("response" in r) return r;
   if (!/^\d+$/.test(sprintId)) return { response: badRequest("Sprint inválida.") };
   const sprint = await findSprintRef(r.squad, Number(sprintId));

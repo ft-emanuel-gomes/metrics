@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   const auth = await requireAdmin();
   if (!auth.ok) return auth.response;
-  const r = squadOr404((await params).slug);
+  const r = await squadOr404((await params).slug);
   if ("response" in r) return r.response;
   const body = await request.json().catch(() => null);
   const accountId = typeof body?.accountId === "string" ? body.accountId.trim() : "";

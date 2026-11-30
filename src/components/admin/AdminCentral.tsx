@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import PersonAvatar from "@/components/ui/PersonAvatar";
 import SprintCapacityEditor from "./SprintCapacityEditor";
+import { BORDER, Section, api } from "./admin-ui";
+import { SquadsPanel, ValueStreamsPanel } from "./SquadRegistryPanels";
 import type { TeamMember } from "@/services/squad-team";
 
 export interface SquadOption {
@@ -20,30 +23,33 @@ interface JiraPersonView {
   linked?: boolean;
 }
 
-const BORDER = "1px solid var(--ds-color-container-divider-card)";
 const fmt = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
-async function api<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, { cache: "no-store", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { message?: string }).message || `Erro ${res.status}`);
-  return data as T;
-}
+type Tab = "capacidade" | "squads" | "value-streams" | "gerais";
 
-function Section({ title, description, children, className = "" }: { title: string; description?: string; children: React.ReactNode; className?: string }) {
-  return (
-    <section className={`theme-section min-w-0 ${className}`}>
-      <h2 className="text-[11px] font-bold uppercase tracking-wide t-secondary">{title}</h2>
-      {description && <p className="mt-1 text-[12px] t-muted">{description}</p>}
-      <div className="mt-3">{children}</div>
-    </section>
-  );
-}
+/** Abas da Central Administrativa: Capacidade e Configurações gerais (Entrega 1); Squads e Value streams (Entrega 2). */
+export default function AdminCentral({ squads: initialSquads, initialSquad }: { squads: SquadOption[]; initialSquad?: string }) {
+  const router = useRouter();
+  const [tab, setTab] = useState<Tab>("capacidade");
+  // Squads ativas do seletor da Capacidade: recarregadas quando o cadastro muda
+  const [squads, setSquads] = useState(initialSquads);
+  const [squad, setSquad] = useState(initialSquad ?? initialSquads[0]?.slug ?? "");
 
-/** Abas da Central Administrativa (Entrega 1: Capacidade e Configurações gerais). */
-export default function AdminCentral({ squads, initialSquad }: { squads: SquadOption[]; initialSquad?: string }) {
-  const [tab, setTab] = useState<"capacidade" | "gerais">("capacidade");
-  const [squad, setSquad] = useState(initialSquad ?? squads[0]?.slug ?? "");
+  const onRegistryChanged = useCallback(async () => {
+    try {
+      const d = await api<{ squads: { slug: string; name: string; methodology: "sprint" | "kanban"; active: boolean }[] }>("/api/admin/squads");
+      const next = d.squads
+        .filter((s) => s.active)
+        .map((s) => ({ slug: s.slug, name: s.name.replace(/^Squad\s+/i, ""), methodology: s.methodology }))
+        .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+      setSquads(next);
+      setSquad((cur) => (next.some((s) => s.slug === cur) ? cur : next[0]?.slug ?? ""));
+    } catch {
+      // A lista do seletor fica como estava; a home é atualizada abaixo
+    }
+    // Home e menu sem recarregar a página
+    router.refresh();
+  }, [router]);
 
   return (
     <div>
@@ -52,6 +58,8 @@ export default function AdminCentral({ squads, initialSquad }: { squads: SquadOp
       <div className="flex gap-1" role="tablist">
         {[
           { id: "capacidade", label: "Capacidade" },
+          { id: "squads", label: "Squads" },
+          { id: "value-streams", label: "Value streams" },
           { id: "gerais", label: "Configurações gerais" },
         ].map((t) => (
           <button
@@ -82,11 +90,15 @@ export default function AdminCentral({ squads, initialSquad }: { squads: SquadOp
         )}
       </div>
 
-      {tab === "capacidade" ? (
-        squad && <SquadCapacity key={squad} squad={squad} kanban={squads.find((s) => s.slug === squad)?.methodology === "kanban"} />
-      ) : (
-        <GlobalSettingsPanel />
-      )}
+      {tab === "capacidade" &&
+        (squad ? (
+          <SquadCapacity key={squad} squad={squad} kanban={squads.find((s) => s.slug === squad)?.methodology === "kanban"} />
+        ) : (
+          <p className="text-[12px] t-muted">Nenhuma squad ativa no cadastro.</p>
+        ))}
+      {tab === "squads" && <SquadsPanel onChanged={onRegistryChanged} />}
+      {tab === "value-streams" && <ValueStreamsPanel onChanged={onRegistryChanged} />}
+      {tab === "gerais" && <GlobalSettingsPanel />}
     </div>
   );
 }

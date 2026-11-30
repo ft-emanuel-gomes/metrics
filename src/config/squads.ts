@@ -13,8 +13,9 @@ export interface SquadConfig {
 }
 
 /**
- * Configuração de todas as squads de engenharia.
- * boardId e teamSize devem ser preenchidos com valores reais do Jira.
+ * SEMENTE do cadastro de squads: as 9 squads com os valores de antes do cadastro (Entrega 2).
+ * Não é lida em tempo de execução: use getSquad/listSquads (src/services/squad-registry.ts).
+ * Também é o fallback quando o S3 está indisponível e não há cache.
  */
 export const SQUADS_CONFIG: Record<string, SquadConfig> = {
   custodia: {
@@ -119,15 +120,13 @@ export const SQUADS_CONFIG: Record<string, SquadConfig> = {
 };
 
 /**
- * Busca squad por slug (usado nas rotas dinâmicas)
+ * Value streams iniciais e as squads de cada um (antiga lista VERTICALS do Sidebar), na ordem do menu.
+ * Usado só como SEMENTE do cadastro (config/squads.json no S3): em tempo de execução as squads e os
+ * value streams vêm de src/services/squad-registry.ts.
  */
-export function getSquadBySlug(slug: string): SquadConfig | undefined {
-  return SQUADS_CONFIG[slug];
-}
-
-/**
- * Lista todas as squads
- */
-export function getAllSquads(): SquadConfig[] {
-  return Object.values(SQUADS_CONFIG);
-}
+export const SEED_VALUE_STREAMS: { id: string; name: string; slugs: string[] }[] = [
+  { id: "relacionamento", name: "Relacionamento", slugs: ["assessoria", "inteligencia"] },
+  { id: "crescimento", name: "Crescimento", slugs: ["experiencia", "lifecycle"] },
+  { id: "oferta", name: "Oferta", slugs: ["renda-fixa", "renda-variavel", "riscos"] },
+  { id: "operacao", name: "Operação", slugs: ["custodia", "consolidacao"] },
+];

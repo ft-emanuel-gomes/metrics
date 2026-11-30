@@ -7,19 +7,13 @@ interface Message {
   content: string;
 }
 
-const SQUADS = [
-  { slug: "custodia", name: "Squad Banking" },
-  { slug: "consolidacao", name: "Squad Consolidação" },
-  { slug: "lifecycle", name: "Squad LifeCycle" },
-  { slug: "inteligencia", name: "Squad Inteligência" },
-  { slug: "riscos", name: "Squad Riscos" },
-  { slug: "renda-variavel", name: "Squad Renda Variável" },
-  { slug: "experiencia", name: "Squad Experiência Digital" },
-  { slug: "assessoria", name: "Squad Assessoria" },
-  { slug: "renda-fixa", name: "Squad Renda Fixa" },
-];
+/** Squad do seletor (nome de exibição, sem o prefixo "Squad "), vinda do cadastro. */
+export interface ChatSquadOption {
+  slug: string;
+  name: string;
+}
 
-export default function AiAgilistaChat({ onClose }: { onClose: () => void }) {
+export default function AiAgilistaChat({ onClose, squads }: { onClose: () => void; squads: ChatSquadOption[] }) {
   const [messages, setMessages] = useState<Message[]>([
     { role: "assistant", content: "Bom dia Agilista, como posso lhe ajudar hoje em suas dailies?" },
   ]);
@@ -92,15 +86,16 @@ export default function AiAgilistaChat({ onClose }: { onClose: () => void }) {
                 setSelectedSquad(e.target.value);
                 // Pré-preencher mensagem ao selecionar squad
                 if (e.target.value) {
-                  const squadName = SQUADS.find((s) => s.slug === e.target.value)?.name || "";
+                  const name = squads.find((s) => s.slug === e.target.value)?.name;
+                  const squadName = name ? `Squad ${name}` : "squad";
                   setInput(`Analise o fluxo da ${squadName} para a daily de hoje.`);
                 }
               }}
               className="rounded-lg px-2 py-1 text-[10px] outline-none theme-input"
             >
               <option value="">Todas as squads</option>
-              {SQUADS.map((s) => (
-                <option key={s.slug} value={s.slug}>{s.name}</option>
+              {squads.map((s) => (
+                <option key={s.slug} value={s.slug}>Squad {s.name}</option>
               ))}
             </select>
             <button onClick={onClose} className="text-gray-500 hover:text-white text-lg">✕</button>
@@ -141,7 +136,7 @@ export default function AiAgilistaChat({ onClose }: { onClose: () => void }) {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ex: Analise o fluxo da Squad Banking para a daily de hoje..."
+              placeholder={`Ex: Analise o fluxo da Squad ${squads[0]?.name ?? "Banking"} para a daily de hoje...`}
               rows={1}
               className="flex-1 rounded-xl px-4 py-2.5 text-sm placeholder-gray-500 outline-none resize-none theme-input"
             />

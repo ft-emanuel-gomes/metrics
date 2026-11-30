@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSquadBySlug } from "@/config/squads";
+import { getSquad } from "@/services/squad-registry";
 import { runMonteCarloSimulation, buildDailyThroughput } from "@/metrics/monte-carlo";
 import { loadRawPeriod } from "@/services/s3-raw-storage";
 import { fetchAndSaveSprintPeriod } from "@/services/s3-sync-on-demand";
@@ -23,7 +23,7 @@ export async function GET(
   { params }: { params: Promise<{ squad: string }> }
 ) {
   const { squad: slug } = await params;
-  const squad = getSquadBySlug(slug);
+  const squad = await getSquad(slug);
 
   if (!squad) {
     return NextResponse.json({ error: "Squad não encontrada" }, { status: 404 });

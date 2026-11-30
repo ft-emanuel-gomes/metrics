@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCacheManager } from "@/cache/cache-manager";
-import { getAllSquads } from "@/config/squads";
+import { listSquads } from "@/services/squad-registry";
 
 export async function GET() {
   const cache = getCacheManager();
@@ -30,7 +30,7 @@ export async function GET() {
 
   const statuses = await selectAllSyncStatuses();
 
-  const allSquads = getAllSquads();
+  const allSquads = (await listSquads());
   const syncStatuses = allSquads.map((squad) => {
     const status = statuses.find((s) => s.squadSlug === squad.slug);
     return {

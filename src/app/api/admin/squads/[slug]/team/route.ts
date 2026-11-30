@@ -16,7 +16,7 @@ type Ctx = { params: Promise<{ slug: string }> };
 export async function GET(_req: NextRequest, { params }: Ctx) {
   const auth = await requireAdmin();
   if (!auth.ok) return auth.response;
-  const r = squadOr404((await params).slug);
+  const r = await squadOr404((await params).slug);
   if ("response" in r) return r.response;
   try {
     let team = await getSquadTeam(r.squad.slug);
@@ -47,7 +47,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 export async function PUT(request: NextRequest, { params }: Ctx) {
   const auth = await requireAdmin();
   if (!auth.ok) return auth.response;
-  const r = squadOr404((await params).slug);
+  const r = await squadOr404((await params).slug);
   if ("response" in r) return r.response;
   const body = await request.json().catch(() => null);
   if (!body || !("hoursPerDay" in body)) return badRequest("Informe hoursPerDay (ou null para usar o padrão global).");

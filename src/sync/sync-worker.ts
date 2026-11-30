@@ -12,7 +12,8 @@
  */
 
 import { runMigrations } from "@/db/migrate";
-import { getAllSquads, type SquadConfig } from "@/config/squads";
+import type { SquadConfig } from "@/config/squads";
+import { listSquads } from "@/services/squad-registry";
 import { syncSquad, purgeExpiredData } from "./sync-issues";
 import { syncSprints } from "./sync-sprints";
 import { getSyncStatus, isSyncInProgress } from "./sync-status";
@@ -43,7 +44,7 @@ async function main(): Promise<void> {
   await runMigrations();
 
   // 2. Check if first run (empty DB) → full resync (Req 2.11)
-  const squads = getAllSquads();
+  const squads = (await listSquads());
 
   for (const squad of squads) {
     const status = await getSyncStatus(squad.slug);
@@ -111,7 +112,7 @@ async function performFullResync(squad: SquadConfig): Promise<void> {
  * Skips squads that already have a sync in progress (Req 2.10).
  */
 async function runIncrementalCycle(): Promise<void> {
-  const squads = getAllSquads();
+  const squads = (await listSquads());
 
   for (const squad of squads) {
     // Skip if sync already in progress (Req 2.10)

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSquadBySlug } from "@/config/squads";
+import { getSquad } from "@/services/squad-registry";
 import { getAuthSession } from "@/services/auth-session";
 import { fetchSprintExecutive } from "@/services/sprint-executive";
 import { matchesFilter } from "@/services/metrics-from-raw";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 /** GET /api/sprint-executive/[squad]?issueType=... */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ squad: string }> }) {
   const { squad: slug } = await params;
-  const squad = getSquadBySlug(slug);
+  const squad = await getSquad(slug);
   if (!squad) return NextResponse.json({ error: "SQUAD_NOT_FOUND" }, { status: 404 });
 
   // Mesmas regras de acesso da página do dashboard

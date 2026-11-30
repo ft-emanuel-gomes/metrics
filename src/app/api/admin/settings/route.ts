@@ -3,7 +3,7 @@ import { actorOf, requireAdmin } from "@/services/auth-session";
 import { cancelScheduledGlobalHours, getGlobalSettings, scheduleGlobalHours } from "@/services/squad-team";
 import { refreshEditableSprintCapacity } from "@/services/capacity-resolver";
 import { fetchActiveSprint } from "@/services/jira-sprints";
-import { getAllSquads } from "@/config/squads";
+import { listSquads } from "@/services/squad-registry";
 import { brtDate, HoursScheduleError, minEffectiveFrom } from "@/metrics/hours-schedule";
 import { badRequest, errorResponse, json } from "@/services/admin-api";
 
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 /** Início das sprints vigentes de todas as squads de sprint (a vigência não pode ser anterior). */
 async function activeSprintStarts(): Promise<string[]> {
-  const squads = getAllSquads().filter((s) => s.methodology === "sprint");
+  const squads = (await listSquads()).filter((s) => s.methodology === "sprint");
   const actives = await Promise.all(squads.map((s) => fetchActiveSprint(s.boardId).catch(() => null)));
   return actives.filter((a): a is NonNullable<typeof a> => !!a).map((a) => a.startDate);
 }
@@ -45,7 +45,7 @@ export async function PUT(request: NextRequest) {
     const starts = await activeSprintStarts();
     await scheduleGlobalHours(Number(body.hoursPerDay), body.effectiveFrom, actorOf(auth.session), starts);
     // Sprint vigente mantém o valor da data de início dela; a reaplicação só atualiza quem já está na nova vigência
-    await Promise.allSettled(getAllSquads().map((s) => refreshEditableSprintCapacity(s)));
+    await Promise.allSettled((await listSquads()).map((s) => refreshEditableSprintCapacity(s)));
     return json(await payload());
   } catch (error) {
     if (error instanceof HoursScheduleError) return badRequest(error.message);
@@ -60,7 +60,7 @@ export async function DELETE(request: NextRequest) {
   try {
     const starts = await activeSprintStarts();
     await cancelScheduledGlobalHours(request.nextUrl.searchParams.get("effectiveFrom"), actorOf(auth.session), starts);
-    await Promise.allSettled(getAllSquads().map((s) => refreshEditableSprintCapacity(s)));
+    await Promise.allSettled((await listSquads()).map((s) => refreshEditableSprintCapacity(s)));
     return json(await payload());
   } catch (error) {
     if (error instanceof HoursScheduleError) return badRequest(error.message);

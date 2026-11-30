@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { getSquadBySlug } from "@/config/squads";
+import { getSquad } from "@/services/squad-registry";
 import { DataNotAvailableError } from "@/adapters/sprint-adapter-db";
 import { getAuthSession } from "@/services/auth-session";
 import { fetchClosedSprints, fetchOpenSprints } from "@/services/jira-sprints";
@@ -50,7 +50,7 @@ interface PageProps {
 export default async function DashboardPage({ params, searchParams }: PageProps) {
   const { squad: slug } = await params;
   const resolvedSearch = await searchParams;
-  const squad = getSquadBySlug(slug);
+  const squad = await getSquad(slug);
   if (!squad) notFound();
 
   // Verificar permissão do usuário para esta squad

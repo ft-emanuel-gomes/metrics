@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthSession } from "@/services/auth-session";
 import { getLatestBoard, createBoard, saveBoard, loadBoard } from "@/services/retro-storage";
 import { canAccessBoard, getRetroRole, getRetroPermissions } from "@/services/retro-permissions";
-import { getSquadBySlug } from "@/config/squads";
+import { getSquad } from "@/services/squad-registry";
 import type { RetroBoard } from "@/types/retro";
 
 interface RouteParams {
@@ -25,7 +25,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Sem permissão para esta squad" }, { status: 403 });
   }
 
-  const squad = getSquadBySlug(squadSlug);
+  const squad = await getSquad(squadSlug);
   if (!squad) {
     return NextResponse.json({ error: "Squad não encontrada" }, { status: 404 });
   }

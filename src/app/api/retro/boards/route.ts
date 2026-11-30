@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthSession } from "@/services/auth-session";
 import { listBoards, createBoard } from "@/services/retro-storage";
 import { canAccessBoard } from "@/services/retro-permissions";
-import { getAllSquads } from "@/config/squads";
+import { listSquads } from "@/services/squad-registry";
 import type { RetroBoardSummary } from "@/types/retro";
 
 export async function GET() {
@@ -16,7 +16,7 @@ export async function GET() {
     return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   }
 
-  const allSquads = getAllSquads();
+  const allSquads = (await listSquads());
   const results: RetroBoardSummary[] = [];
 
   for (const squad of allSquads) {
@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "squadSlug obrigatório" }, { status: 400 });
   }
 
-  const allSquads = getAllSquads();
+  const allSquads = (await listSquads());
   const squad = allSquads.find((s) => s.slug === squadSlug);
   if (!squad) {
     return NextResponse.json({ error: "Squad não encontrada" }, { status: 404 });

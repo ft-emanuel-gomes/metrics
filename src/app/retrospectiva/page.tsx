@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getAuthSession } from "@/services/auth-session";
-import { getAllSquads } from "@/config/squads";
+import { listSquads } from "@/services/squad-registry";
 import { listBoards } from "@/services/retro-storage";
 import { canAccessBoard } from "@/services/retro-permissions";
 import type { RetroBoardSummary } from "@/types/retro";
@@ -12,7 +12,7 @@ export default async function RetrospectiveHomePage() {
   const session = await getAuthSession();
   if (!session) redirect("/login");
 
-  const allSquads = getAllSquads();
+  const allSquads = (await listSquads());
   const squadBoards: { squadSlug: string; squadName: string; boards: RetroBoardSummary[] }[] = [];
 
   for (const squad of allSquads) {

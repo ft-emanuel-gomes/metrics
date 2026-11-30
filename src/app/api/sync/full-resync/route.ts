@@ -6,7 +6,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { getSquadBySlug } from "@/config/squads";
+import { getSquad } from "@/services/squad-registry";
 import { syncSquad } from "@/sync/sync-issues";
 import { syncSprints } from "@/sync/sync-sprints";
 
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   const { squadSlug } = body;
 
   // Validate squad exists
-  const squad = getSquadBySlug(squadSlug);
+  const squad = await getSquad(squadSlug);
   if (!squad) {
     return NextResponse.json(
       { error: "Squad not found", squadSlug },

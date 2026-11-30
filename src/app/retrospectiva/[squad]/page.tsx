@@ -1,6 +1,6 @@
 import { redirect, notFound } from "next/navigation";
 import { getAuthSession } from "@/services/auth-session";
-import { getSquadBySlug } from "@/config/squads";
+import { getSquad } from "@/services/squad-registry";
 import { listBoards, createBoard } from "@/services/retro-storage";
 import { canAccessBoard } from "@/services/retro-permissions";
 import Link from "next/link";
@@ -17,7 +17,7 @@ export default async function RetroSquadPage({ params }: PageProps) {
   const session = await getAuthSession();
   if (!session) redirect("/login");
 
-  const squad = getSquadBySlug(squadSlug);
+  const squad = await getSquad(squadSlug);
   if (!squad) notFound();
 
   if (!canAccessBoard(session.isAdmin, session.allowedSquads, squadSlug)) {

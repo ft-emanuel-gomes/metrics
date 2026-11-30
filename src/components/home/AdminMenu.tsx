@@ -77,7 +77,7 @@ export default function AdminMenu({ squads }: { squads: SquadOption[] }) {
       )}
 
       {/* Agile IA Chat Modal */}
-      {showAiChat && <AiAgilistaChat onClose={() => setShowAiChat(false)} />}
+      {showAiChat && <AiAgilistaChat squads={squads} onClose={() => setShowAiChat(false)} />}
 
       {/* Central Administrativa: modal sobre a home */}
       {showCentral && <AdminCentralModal squads={squads} onClose={closeCentral} />}

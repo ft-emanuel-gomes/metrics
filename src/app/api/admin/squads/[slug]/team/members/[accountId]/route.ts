@@ -11,7 +11,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   const auth = await requireAdmin();
   if (!auth.ok) return auth.response;
   const { slug, accountId } = await params;
-  const r = squadOr404(slug);
+  const r = await squadOr404(slug);
   if ("response" in r) return r.response;
   try {
     const team = await removeTeamMember(r.squad.slug, decodeURIComponent(accountId), actorOf(auth.session));

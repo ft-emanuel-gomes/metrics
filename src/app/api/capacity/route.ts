@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSquadBySlug } from "@/config/squads";
+import { getSquad } from "@/services/squad-registry";
 import { getAuthSession } from "@/services/auth-session";
 import { loadCapacityConfig, saveCapacityConfig } from "@/services/capacity-store";
 
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   if (!squad) {
     return NextResponse.json({ error: "Parâmetro 'squad' obrigatório" }, { status: 400 });
   }
-  if (!getSquadBySlug(squad)) return NextResponse.json({ error: "SQUAD_NOT_FOUND" }, { status: 404 });
+  if (!await getSquad(squad)) return NextResponse.json({ error: "SQUAD_NOT_FOUND" }, { status: 404 });
 
   const session = await getAuthSession();
   if (!session) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (!getSquadBySlug(String(squad))) {
+  if (!await getSquad(String(squad))) {
     return NextResponse.json({ error: "Squad inválida" }, { status: 400 });
   }
 

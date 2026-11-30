@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getAllSquads, type SquadConfig } from "@/config/squads";
+import type { SquadConfig } from "@/config/squads";
+import { listSquads } from "@/services/squad-registry";
 import { getLatestSprints, type SprintData } from "@/services/jira-sprints";
 import {
   fetchCompletedIssuesWithChangelogs,
@@ -40,7 +41,7 @@ export async function POST() {
   getCacheManager().flush();
 
   const startTime = Date.now();
-  const squads = getAllSquads();
+  const squads = (await listSquads());
   const results: { slug: string; status: "ok" | "error"; periods: number; error?: string }[] = [];
 
   for (const squad of squads) {

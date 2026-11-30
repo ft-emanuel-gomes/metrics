@@ -2,7 +2,7 @@
  * Script de sync manual — pula migrations (já aplicadas).
  * Uso: npx tsx run-sync.ts
  */
-import { getAllSquads } from "./src/config/squads";
+import { listSquads } from "./src/services/squad-registry";
 import { syncSquad } from "./src/sync/sync-issues";
 import { syncSprints } from "./src/sync/sync-sprints";
 
@@ -10,7 +10,7 @@ async function main() {
   console.log("[RunSync] Iniciando sync de todas as squads...");
   console.log(`[RunSync] DATABASE_URL: ${process.env.DATABASE_URL ? "configurado" : "NÃO DEFINIDO"}`);
 
-  const squads = getAllSquads();
+  const squads = await listSquads();
   const results: { squad: string; status: string; issues: number; time: number }[] = [];
 
   for (const squad of squads) {

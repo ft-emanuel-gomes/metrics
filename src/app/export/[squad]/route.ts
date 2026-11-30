@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSquadBySlug } from "@/config/squads";
+import { getSquad } from "@/services/squad-registry";
 import { getAuthSession } from "@/services/auth-session";
 import { renderDashboardPdf, PdfRenderError, PdfRendererUnavailableError } from "@/services/pdf-renderer";
 
@@ -16,7 +16,7 @@ const ALLOWED_FILTERS = ["sprints", "months", "issueType"] as const;
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ squad: string }> }) {
   const { squad: slug } = await params;
-  const squad = getSquadBySlug(slug);
+  const squad = await getSquad(slug);
   if (!squad) return NextResponse.json({ error: "SQUAD_NOT_FOUND", message: "Squad não encontrada." }, { status: 404 });
 
   // Mesmas regras de acesso da página do dashboard

@@ -3,41 +3,26 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { SQUADS_CONFIG } from "@/config/squads";
 import ThemedLogo from "@/components/ui/ThemedLogo";
+import type { NavGroup } from "@/lib/squad-registry-rules";
 
-interface VerticalGroup {
-  name: string;
-  slugs: string[];
-}
-
-const VERTICALS: VerticalGroup[] = [
-  { name: "Relacionamento", slugs: ["assessoria", "inteligencia"] },
-  { name: "Crescimento", slugs: ["experiencia", "lifecycle"] },
-  { name: "Oferta", slugs: ["renda-fixa", "renda-variavel", "riscos"] },
-  { name: "Operação", slugs: ["custodia", "consolidacao"] },
-];
-
-export default function Sidebar({ allowedSquads, isAdmin }: { allowedSquads: string[]; isAdmin: boolean }) {
+/**
+ * Menu lateral por value stream. A navegação vem pronta do servidor (cadastro de squads + permissões do usuário),
+ * montada em src/app/dashboard/layout.tsx.
+ */
+export default function Sidebar({ nav }: { nav: NavGroup[] }) {
   const pathname = usePathname();
 
-  // Filtrar slugs por permissão (admin vê tudo)
-  const filteredVerticals = VERTICALS.map((v) => ({
-    ...v,
-    slugs: isAdmin ? v.slugs : v.slugs.filter((slug) => allowedSquads.includes(slug)),
-  })).filter((v) => v.slugs.length > 0);
+  const verticals = nav.map((g) => ({ id: g.valueStream.id, name: g.valueStream.name, squads: g.squads }));
 
   // Determinar qual vertical está ativa (para abrir automaticamente)
-  const activeVertical = filteredVerticals.find((v) =>
-    v.slugs.some((slug) => pathname === `/dashboard/${slug}`)
-  );
+  const activeVertical = verticals.find((v) => v.squads.some((s) => pathname === `/dashboard/${s.slug}`));
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>(
-    Object.fromEntries(filteredVerticals.map((v) => [v.name, v.name === activeVertical?.name]))
+    Object.fromEntries(verticals.map((v) => [v.id, v.id === activeVertical?.id]))
   );
-
-  function toggleVertical(name: string) {
-    setExpanded((prev) => ({ ...prev, [name]: !prev[name] }));
+  function toggleVertical(id: string) {
+    setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
   }
 
   return (
@@ -47,14 +32,14 @@ export default function Sidebar({ allowedSquads, isAdmin }: { allowedSquads: str
       </div>
 
       <nav className="space-y-1">
-        {filteredVerticals.map((vertical) => {
-          const isExpanded = expanded[vertical.name];
-          const hasActive = vertical.slugs.some((slug) => pathname === `/dashboard/${slug}`);
+        {verticals.map((vertical) => {
+          const isExpanded = expanded[vertical.id];
+          const hasActive = vertical.squads.some((s) => pathname === `/dashboard/${s.slug}`);
 
           return (
-            <div key={vertical.name}>
+            <div key={vertical.id}>
               <button
-                onClick={() => toggleVertical(vertical.name)}
+                onClick={() => toggleVertical(vertical.id)}
                 className="ds-nav-group"
                 data-active={hasActive}
                 aria-expanded={isExpanded}
@@ -67,9 +52,7 @@ export default function Sidebar({ allowedSquads, isAdmin }: { allowedSquads: str
 
               {isExpanded && (
                 <div className="ml-2 space-y-0.5 mt-0.5">
-                  {vertical.slugs.map((slug) => {
-                    const squad = SQUADS_CONFIG[slug];
-                    if (!squad) return null;
+                  {vertical.squads.map((squad) => {
                     const href = `/dashboard/${squad.slug}`;
                     const isActive = pathname === href;
 
@@ -80,7 +63,7 @@ export default function Sidebar({ allowedSquads, isAdmin }: { allowedSquads: str
                         className="ds-nav-item"
                         aria-current={isActive ? "page" : undefined}
                       >
-                        <span>{squad.name.replace("Squad ", "")}</span>
+                        <span>{squad.name}</span>
                       </Link>
                     );
                   })}

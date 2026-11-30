@@ -1,5 +1,11 @@
 import { redirect } from "next/navigation";
-import { SQUADS_CONFIG } from "@/config/squads";
+import { listSquads, type SquadRecord } from "@/services/squad-registry";
+import type { SquadConfig } from "@/config/squads";
+
+/** Só os campos da squad (sem auditoria do cadastro) para o componente do navegador. */
+const toSquadConfig = ({ code, project, name, slug, methodology, boardId, teamSize, r2FixVersion, teamFieldValue }: SquadRecord): SquadConfig => ({
+  code, project, name, slug, methodology, boardId, teamSize, r2FixVersion, teamFieldValue,
+});
 import ThemedLogo from "@/components/ui/ThemedLogo";
 import SquadHealthIndicator from "@/components/home/SquadHealthIndicator";
 import AdminMenu from "@/components/home/AdminMenu";
@@ -13,9 +19,10 @@ export default async function HomePage() {
   const session = await getAuthSession();
   if (!session) redirect("/login");
 
-  const allSquads = Object.values(SQUADS_CONFIG);
+  // Squads ativas do cadastro (Central Administrativa), na ordem do cadastro
+  const allSquads = await listSquads();
 
-  // Filtrar squads por permissão do usuário (admin vê tudo)
+  // Filtrar squads por permissão do usuário (admin vê tudo); permissões recalculadas a cada acesso
   const squads = session.isAdmin
     ? allSquads
     : allSquads.filter((s) => session.allowedSquads.includes(s.slug));
@@ -50,11 +57,21 @@ export default async function HomePage() {
         </div>
 
         {/* Grid de Squads — full width */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {squads.map((squad) => (
-            <SquadHealthIndicator key={squad.slug} squad={squad} />
-          ))}
-        </div>
+        {squads.length === 0 ? (
+          // Sessão válida, mas sem acesso a nenhuma squad (perdeu a role no Jira ou a squad foi desativada)
+          <div className="ds-card mx-auto mt-10 max-w-md p-6 text-center">
+            <p className="text-sm font-semibold" style={{ color: "var(--ds-color-content-title)" }}>Nenhuma squad disponível</p>
+            <p className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
+              Seu usuário não tem acesso a nenhuma squad ativa. O acesso segue as roles dos projetos no Jira; peça a liberação ao responsável pelo projeto.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {squads.map((squad) => (
+              <SquadHealthIndicator key={squad.slug} squad={toSquadConfig(squad)} />
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Footer — FAQ e Sair à direita */}
