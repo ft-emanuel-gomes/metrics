@@ -40,6 +40,14 @@ import type {
   R1vsR2Row,
 } from "./types";
 
+/** Squad Sprint sem nenhuma sprint concluída no próprio board (ex.: squad nova, como Fundos). */
+export class NoClosedSprintsError extends Error {
+  constructor(public readonly squadSlug: string) {
+    super(`A squad ${squadSlug} ainda não tem sprints concluídas no board dela.`);
+    this.name = "NoClosedSprintsError";
+  }
+}
+
 /**
  * Adapter para squads com metodologia Sprint.
  * Orquestra toda a sequência de busca de dados e cálculo de métricas.
@@ -63,12 +71,10 @@ export async function fetchSprintDashboard(
     sprints = sprints.slice(-3);
   }
 
-  // Se NENHUMA sprint concluída, usar adapter Kanban (últimos 3 meses) como fallback
+  // Nenhuma sprint concluída da PRÓPRIA squad: não há o que medir. Não cai em janelas mensais (Kanban), que
+  // trariam itens concluídos em sprints de outro projeto e migrados para o projeto da squad (ex.: RF → SF).
   // Quando tiver 1+ sprints concluídas, usa o que tem (mesmo que <3)
-  if (sprints.length === 0 && !requestedSprintIds) {
-    const { fetchKanbanDashboard } = await import("./kanban-adapter");
-    return fetchKanbanDashboard(squad, undefined, undefined, issueTypeFilter);
-  }
+  if (sprints.length === 0) throw new NoClosedSprintsError(squad.slug);
 
   const periods = sprintsToPeriods(sprints);
 

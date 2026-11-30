@@ -89,6 +89,7 @@ function evaluateMetrics(
 export default function SquadHealthIndicator({ squad }: SquadHealthIndicatorProps) {
   const [health, setHealth] = useState<HealthStatus>("loading");
   const [metrics, setMetrics] = useState<MetricHealth[]>([]);
+  const [noSprints, setNoSprints] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -98,8 +99,13 @@ export default function SquadHealthIndicator({ squad }: SquadHealthIndicatorProp
     const params = new URLSearchParams({ issueType: defaultTypes.join(",") });
 
     fetch(`/api/metrics/${squad.slug}?${params.toString()}`, { signal: controller.signal })
-      .then((res) => {
-        if (!res.ok) throw new Error("fetch failed");
+      .then(async (res) => {
+        if (!res.ok) {
+          // Squad nova, ainda sem sprint concluída no próprio board
+          const body = await res.json().catch(() => null);
+          if (body?.error === "NO_CLOSED_SPRINTS") setNoSprints(true);
+          throw new Error("fetch failed");
+        }
         return res.json();
       })
       .then((data) => {
@@ -144,7 +150,9 @@ export default function SquadHealthIndicator({ squad }: SquadHealthIndicatorProp
       </div>
 
       {/* Métricas com bolinhas */}
-      {metrics.length > 0 ? (
+      {noSprints ? (
+        <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Ainda sem sprints concluídas.</p>
+      ) : metrics.length > 0 ? (
         <div className="space-y-0.5">
           {metrics.map((m) => (
             <div key={m.label} className="flex items-center gap-1.5">

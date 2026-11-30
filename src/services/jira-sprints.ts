@@ -1,4 +1,4 @@
-import { getJiraClient } from "./jira-client";
+import { JiraNotFoundError, getJiraClient } from "./jira-client";
 import { getCacheManager } from "@/cache/cache-manager";
 import { CACHE_TTLS } from "@/config/jira";
 
@@ -31,6 +31,47 @@ interface JiraRawSprint {
   startDate?: string;
   endDate?: string;
   completeDate?: string;
+  /** Board em que a sprint foi criada */
+  originBoardId?: number;
+}
+
+/** Projeto de um board; "gone" = o board não existe mais (ou a conta de serviço não o enxerga). */
+async function boardProject(boardId: number): Promise<{ project: string | null; gone: boolean }> {
+  const cache = getCacheManager();
+  const key = `board-project:${boardId}`;
+  const hit = cache.get<{ project: string | null; gone: boolean }>(key);
+  if (hit) return hit;
+  let value: { project: string | null; gone: boolean };
+  try {
+    const b = await getJiraClient().get<{ location?: { projectKey?: string } }>(`/rest/agile/1.0/board/${boardId}`);
+    value = { project: b.location?.projectKey ?? null, gone: false };
+  } catch (error) {
+    // Só "não existe" (404) vai para o cache; falha passageira do Jira não decide nada (tenta de novo depois)
+    if (!(error instanceof JiraNotFoundError)) return { project: null, gone: true };
+    value = { project: null, gone: true };
+  }
+  cache.set(key, value, CACHE_TTLS.boards);
+  return value;
+}
+
+/**
+ * Só as sprints da PRÓPRIA squad (regra de negócio): o Jira lista no board as sprints de outros boards que tiveram
+ * cards do projeto (ex.: cards migrados de RF para SF trazem as sprints de RF para o board de Fundos). Essas não contam.
+ * Conta a sprint criada no board da squad ou em outro board do MESMO projeto. Board de origem que não existe mais
+ * (board antigo apagado, ex.: R1 de CS, R2/R3 de ED) continua contando, para não perder o histórico.
+ */
+async function keepOwnSprints<T extends { originBoardId?: number }>(boardId: number, sprints: T[]): Promise<T[]> {
+  const foreign = [...new Set(sprints.map((s) => s.originBoardId).filter((id): id is number => !!id && id !== boardId))];
+  if (foreign.length === 0) return sprints;
+  const own = await boardProject(boardId);
+  // Sem saber o projeto do board da squad, não dá para decidir: mantém tudo (comportamento anterior)
+  if (!own.project) return sprints;
+  const origins = new Map(await Promise.all(foreign.map(async (id) => [id, await boardProject(id)] as const)));
+  return sprints.filter((s) => {
+    if (!s.originBoardId || s.originBoardId === boardId) return true;
+    const o = origins.get(s.originBoardId);
+    return !o || o.gone || o.project === own.project;
+  });
 }
 
 /**
@@ -53,7 +94,7 @@ export async function fetchClosedSprints(
   if (cached) return cached.slice(0, limit);
 
   const client = getJiraClient();
-  const allSprints: SprintData[] = [];
+  const rawClosed: JiraRawSprint[] = [];
   let startAt = 0;
   let isLast = false;
 
@@ -64,22 +105,24 @@ export async function fetchClosedSprints(
     );
 
     isLast = response.isLast;
-
-    for (const raw of response.values) {
-      if (raw.state === "closed" && raw.startDate && raw.endDate) {
-        allSprints.push({
-          id: raw.id,
-          name: raw.name,
-          state: "closed",
-          startDate: raw.startDate,
-          endDate: raw.endDate,
-          completeDate: raw.completeDate,
-        });
-      }
-    }
-
+    rawClosed.push(...response.values);
     startAt += 50;
   } while (!isLast);
+
+  // Só as sprints da própria squad (sprints de outro projeto que aparecem no board não contam)
+  const allSprints: SprintData[] = [];
+  for (const raw of await keepOwnSprints(boardId, rawClosed)) {
+    if (raw.state === "closed" && raw.startDate && raw.endDate) {
+      allSprints.push({
+        id: raw.id,
+        name: raw.name,
+        state: "closed",
+        startDate: raw.startDate,
+        endDate: raw.endDate,
+        completeDate: raw.completeDate,
+      });
+    }
+  }
 
   // Ordenar por data de conclusão (mais recente primeiro)
   allSprints.sort((a, b) => {
@@ -106,7 +149,7 @@ export async function fetchAllSprints(boardId: number, options: { fresh?: boolea
   if (cached) return cached;
 
   const client = getJiraClient();
-  const all: SprintData[] = [];
+  const rawAll: JiraRawSprint[] = [];
   let startAt = 0;
   let isLast = false;
 
@@ -116,19 +159,23 @@ export async function fetchAllSprints(boardId: number, options: { fresh?: boolea
       { state: "active,closed,future", startAt, maxResults: 50 }
     );
     isLast = response.isLast;
-    for (const raw of response.values) {
-      if (!raw.startDate || !raw.endDate) continue;
-      all.push({
-        id: raw.id,
-        name: raw.name,
-        state: raw.state as SprintData["state"],
-        startDate: raw.startDate,
-        endDate: raw.endDate,
-        completeDate: raw.completeDate,
-      });
-    }
+    rawAll.push(...response.values);
     startAt += 50;
   } while (!isLast);
+
+  // Só as sprints da própria squad (sprints de outro projeto que aparecem no board não contam)
+  const all: SprintData[] = [];
+  for (const raw of await keepOwnSprints(boardId, rawAll)) {
+    if (!raw.startDate || !raw.endDate) continue;
+    all.push({
+      id: raw.id,
+      name: raw.name,
+      state: raw.state as SprintData["state"],
+      startDate: raw.startDate,
+      endDate: raw.endDate,
+      completeDate: raw.completeDate,
+    });
+  }
 
   cache.set(cacheKey, all, CACHE_TTLS.sprints);
   return all;
@@ -144,12 +191,12 @@ export async function fetchActiveSprint(boardId: number): Promise<SprintData | n
   try {
     const response = await client.get<JiraSprintsResponse>(
       `/rest/agile/1.0/board/${boardId}/sprint`,
-      { state: "active", maxResults: 1 }
+      { state: "active", maxResults: 50 }
     );
 
-    if (response.values.length === 0) return null;
-
-    const raw = response.values[0];
+    // Sprint ativa de outro projeto (aparece no board por cards migrados) não é a vigente da squad
+    const raw = (await keepOwnSprints(boardId, response.values))[0];
+    if (!raw) return null;
     return {
       id: raw.id,
       name: raw.name,
@@ -211,7 +258,8 @@ export async function fetchOpenSprints(boardId: number): Promise<{ active: OpenS
       { state: "active,future", startAt, maxResults: 50 }
     );
     isLast = response.isLast;
-    for (const raw of response.values) {
+    // Só as sprints da própria squad (sprints de outro projeto que aparecem no board não contam)
+    for (const raw of await keepOwnSprints(boardId, response.values)) {
       if (raw.state !== "active" && raw.state !== "future") continue;
       open.push({ id: raw.id, name: raw.name, state: raw.state, startDate: raw.startDate, endDate: raw.endDate });
     }

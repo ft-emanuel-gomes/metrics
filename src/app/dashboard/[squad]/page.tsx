@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { getSquad } from "@/services/squad-registry";
 import { DataNotAvailableError } from "@/adapters/sprint-adapter-db";
+import { NoClosedSprintsError } from "@/adapters/sprint-adapter";
 import { getAuthSession } from "@/services/auth-session";
 import { fetchClosedSprints, fetchOpenSprints } from "@/services/jira-sprints";
 import { getSprintNamer } from "@/services/sprint-display";
@@ -87,6 +88,26 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   try {
     data = await loadDashboardData(squad, { sprintIds: requestedSprintIds, months: requestedMonths, issueTypes: issueTypeFilter });
   } catch (error) {
+    if (error instanceof NoClosedSprintsError) {
+      // Squad sem sprint concluída no próprio board (ex.: squad nova). Sprints de outro projeto não contam.
+      return (
+        <main className="min-h-screen p-4 lg:p-6">
+          <h1 className="text-lg font-semibold" style={{ color: "var(--ds-color-content-title)" }}>{squad.name}</h1>
+          <div className="mx-auto flex flex-col items-center justify-center py-16">
+            <div className="ds-card max-w-md p-8 text-center">
+              <h2 className="mb-2 text-base font-semibold" style={{ color: "var(--ds-color-content-title)" }}>Ainda sem sprints concluídas</h2>
+              <p className="text-sm" style={{ color: "var(--ds-color-content-body)" }}>
+                A <strong>{squad.name}</strong> ainda não concluiu nenhuma sprint no board dela no Jira (projeto {squad.project}).
+                As métricas aparecem aqui assim que a primeira sprint for concluída.
+              </p>
+              <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
+                Sprints de outros projetos que aparecem no board (por cards migrados) não contam para esta squad.
+              </p>
+            </div>
+          </div>
+        </main>
+      );
+    }
     if (error instanceof DataNotAvailableError) {
       return (
         <main className="min-h-screen p-4 lg:p-6">
