@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSquadBySlug } from "@/config/squads";
 import { createDashboardAdapter } from "@/adapters/adapter-factory";
 import { DataNotAvailableError } from "@/adapters/sprint-adapter-db";
+import { NoClosedSprintsError } from "@/adapters/sprint-adapter";
 import { loadRawMeta, loadRawPeriod } from "@/services/s3-raw-storage";
 import { buildDashboardFromRaw } from "@/services/metrics-from-raw";
 import { fetchAndSaveSprintPeriod, fetchAndSaveMonthPeriod, ensureWipAndR2, ensureCanceledSubtasks } from "@/services/s3-sync-on-demand";
@@ -29,7 +30,17 @@ export async function GET(
   const sprintsParam = request.nextUrl.searchParams.get("sprints");
   const monthsParam = request.nextUrl.searchParams.get("months");
   const issueTypeParam = request.nextUrl.searchParams.get("issueType");
-  const sprintIds = sprintsParam ? sprintsParam.split(",").map(Number).filter(Boolean) : undefined;
+  let sprintIds = sprintsParam ? sprintsParam.split(",").map(Number).filter(Boolean) : undefined;
+  // Sprints pedidas: só as da própria squad (sprint de outro projeto não conta). Sem Jira, mantém o pedido.
+  if (sprintIds && sprintIds.length > 0 && squad.methodology === "sprint") {
+    const { fetchClosedSprints } = await import("@/services/jira-sprints");
+    const own = await fetchClosedSprints(squad.boardId, Number.MAX_SAFE_INTEGER).catch(() => null);
+    if (own) {
+      const ownIds = new Set(own.map((s) => s.id));
+      const kept = sprintIds.filter((id) => ownIds.has(id));
+      sprintIds = kept.length > 0 ? kept : undefined;
+    }
+  }
   const selectedMonths = monthsParam ? monthsParam.split(",").filter(Boolean) : undefined;
   const issueTypes = issueTypeParam ? issueTypeParam.split(",").filter(Boolean) : undefined;
 
@@ -48,11 +59,17 @@ export async function GET(
       } else {
         // Sempre consultar Jira para saber quais sprints estão concluídas (fonte da verdade)
         const { fetchClosedSprints } = await import("@/services/jira-sprints");
-        const closedSprints = await fetchClosedSprints(squad.boardId, 3).catch(() => []);
-        if (closedSprints.length > 0) {
+        // null = Jira indisponível (aí vale o que está salvo no S3); [] = a squad não tem sprint concluída própria
+        const closedSprints = await fetchClosedSprints(squad.boardId, 3).catch(() => null);
+        if (closedSprints && closedSprints.length > 0) {
           const latestIds = closedSprints.map((s) => s.id);
           periodIds = latestIds.map((id) => `sprint-${id}`);
           sprintIdsToFetch = latestIds;
+        } else if (closedSprints) {
+          return NextResponse.json(
+            { error: "NO_CLOSED_SPRINTS", message: `A ${squad.name} ainda não tem sprints concluídas no board dela.` },
+            { status: 404 }
+          );
         } else if (rawMeta && rawMeta.sprintIds && rawMeta.sprintIds.length > 0) {
           periodIds = rawMeta.sprintIds.map((id) => `sprint-${id}`);
           sprintIdsToFetch = rawMeta.sprintIds;
@@ -115,6 +132,9 @@ export async function GET(
 
     return NextResponse.json({ ...data, _source: "jira" });
   } catch (error) {
+    if (error instanceof NoClosedSprintsError) {
+      return NextResponse.json({ error: "NO_CLOSED_SPRINTS", message: error.message }, { status: 404 });
+    }
     if (error instanceof DataNotAvailableError) {
       return NextResponse.json(
         { error: "NO_DATA_AVAILABLE", message: error.message, squadSlug: squad.slug },

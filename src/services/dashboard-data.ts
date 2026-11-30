@@ -2,6 +2,7 @@ import type { SquadConfig } from "@/config/squads";
 import type { DashboardData, Period } from "@/adapters/types";
 import { getSprintNamer } from "@/services/sprint-display";
 import { createDashboardAdapter } from "@/adapters/adapter-factory";
+import { NoClosedSprintsError } from "@/adapters/sprint-adapter";
 import { fetchClosedSprints } from "@/services/jira-sprints";
 import { loadRawMeta, loadRawPeriod, type RawPeriodData } from "@/services/s3-raw-storage";
 import { buildDashboardFromRaw } from "@/services/metrics-from-raw";
@@ -28,7 +29,16 @@ export interface DashboardDataOptions {
  */
 export async function loadDashboardData(squad: SquadConfig, options: DashboardDataOptions = {}): Promise<DashboardData> {
   const issueTypeFilter = options.issueTypes && options.issueTypes.length > 0 ? options.issueTypes : DEFAULT_ISSUE_TYPES;
-  const requestedSprintIds = options.sprintIds && options.sprintIds.length > 0 ? options.sprintIds : undefined;
+  let requestedSprintIds = options.sprintIds && options.sprintIds.length > 0 ? options.sprintIds : undefined;
+  // Sprints pedidas (filtro ou URL): só as da própria squad. Sem Jira, mantém o pedido.
+  if (requestedSprintIds && squad.methodology === "sprint") {
+    const own = await fetchClosedSprints(squad.boardId, Number.MAX_SAFE_INTEGER).catch(() => null);
+    if (own) {
+      const ownIds = new Set(own.map((s) => s.id));
+      const kept = requestedSprintIds.filter((id) => ownIds.has(id));
+      requestedSprintIds = kept.length > 0 ? kept : undefined;
+    }
+  }
   const requestedMonths = options.months && options.months.length > 0 ? options.months : undefined;
   const slug = squad.slug;
   const adapter = createDashboardAdapter(squad);
@@ -47,11 +57,15 @@ export async function loadDashboardData(squad: SquadConfig, options: DashboardDa
       // Sempre consultar o Jira para saber quais sprints estão concluídas (fonte da verdade)
       const { getCacheManager } = await import("@/cache/cache-manager");
       getCacheManager().del(`sprints:${squad.boardId}`);
-      const closedSprints = await fetchClosedSprints(squad.boardId, 3).catch(() => []);
-      if (closedSprints.length > 0) {
+      // null = Jira indisponível (aí vale o que está salvo no S3); [] = a squad não tem sprint concluída própria
+      const closedSprints = await fetchClosedSprints(squad.boardId, 3).catch(() => null);
+      if (closedSprints && closedSprints.length > 0) {
         const latestIds = closedSprints.map((s) => s.id);
         periodIds = latestIds.map((id) => `sprint-${id}`);
         sprintIdsToFetch = latestIds;
+      } else if (closedSprints) {
+        // Sem sprint concluída própria: nada a medir (sem reaproveitar períodos salvos nem janelas mensais)
+        throw new NoClosedSprintsError(squad.slug);
       } else if (rawMeta && rawMeta.sprintIds && rawMeta.sprintIds.length > 0) {
         periodIds = rawMeta.sprintIds.map((id) => `sprint-${id}`);
         sprintIdsToFetch = rawMeta.sprintIds;
