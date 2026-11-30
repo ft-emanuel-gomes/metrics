@@ -72,6 +72,17 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+/**
+ * Código e nome da squad a partir do nome do projeto no Jira, no padrão "<código> |<nome>"
+ * (ex.: "12 |Squad Renda Variável" → código "12", nome "Squad Renda Variável"). Fora do padrão: só o nome.
+ */
+export function parseJiraProjectName(projectName: string): { code?: string; name?: string } {
+  const text = projectName.trim();
+  const m = text.match(/^(\d{1,3})\s*[|\-–]\s*(.+)$/);
+  if (m) return { code: m[1].padStart(2, "0"), name: m[2].trim() };
+  return text ? { name: text } : {};
+}
+
 /** Slug única: se já existir (ativa ou não), acrescenta -2, -3... */
 export function uniqueSlug(name: string, existing: Iterable<string>): string {
   const base = slugify(name);

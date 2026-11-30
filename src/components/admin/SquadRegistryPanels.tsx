@@ -6,7 +6,7 @@
  * - Value streams: criar, renomear, ordenar; apagar só sem squad ativa.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BORDER, Message, Section, api } from "./admin-ui";
 
 interface ValueStreamView {
@@ -41,10 +41,13 @@ interface JiraLookup {
   boards: { id: number; name: string; type: string }[];
   suggestedBoardId: number | null;
   teamFieldHasItems: boolean | null;
+  suggested?: { code?: string; name?: string };
 }
 
 const PROFILE_LABEL: Record<string, string> = { engenharia: "Engenharia" };
 const shortName = (name: string) => name.replace(/^Squad\s+/i, "");
+/** Valor padrão do "Monte Bravo Teams": "Squad <nome>" */
+const teamFrom = (name: string) => (name.trim() ? (/^Squad\s/i.test(name.trim()) ? name.trim() : `Squad ${name.trim()}`) : "");
 const fmtDate = (iso: string) => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "");
 
 function useRegistry() {
@@ -221,7 +224,10 @@ function SquadForm({
       : { name: "", code: "", project: "", methodology: "sprint", boardId: null, teamFieldValue: "", valueStreamId: valueStreams[0]?.id ?? "", teamSize: 6 }
   );
   // "Monte Bravo Teams" acompanha o nome até ser editado à mão (o padrão é "Squad <nome>")
-  const [teamTouched, setTeamTouched] = useState(!!squad);
+  const [teamTouched, setTeamTouchedState] = useState(!!squad);
+  const teamTouchedRef = useRef(!!squad);
+  const setTeamTouched = (v: boolean) => { teamTouchedRef.current = v; setTeamTouchedState(v); };
+  void teamTouched;
   const [lookup, setLookup] = useState<JiraLookup | null>(null);
   const [lookupState, setLookupState] = useState<"idle" | "loading" | "error">("idle");
   const [lookupError, setLookupError] = useState("");
@@ -230,8 +236,10 @@ function SquadForm({
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((p) => ({ ...p, [k]: v }));
 
+  const isNew = !squad;
+
   function onName(v: string) {
-    setF((p) => ({ ...p, name: v, teamFieldValue: teamTouched ? p.teamFieldValue : v.trim() ? (/^Squad\s/i.test(v.trim()) ? v.trim() : `Squad ${v.trim()}`) : "" }));
+    setF((p) => ({ ...p, name: v, teamFieldValue: teamTouchedRef.current ? p.teamFieldValue : teamFrom(v) }));
   }
 
   const runLookup = useCallback(async (project: string, methodology: string, teamField: string, keepBoard: number | null) => {
@@ -243,13 +251,24 @@ function SquadForm({
       const d = await api<JiraLookup>(`/api/admin/jira-lookup?${q}`);
       setLookup(d);
       setLookupState("idle");
-      // Mantém o board escolhido se for do projeto; senão usa o sugerido
-      setF((p) => ({ ...p, boardId: keepBoard && d.boards.some((b) => b.id === keepBoard) ? keepBoard : d.suggestedBoardId }));
+      setF((p) => {
+        // Mantém o board escolhido se for do projeto; senão usa o sugerido
+        const next = { ...p, boardId: keepBoard && d.boards.some((b) => b.id === keepBoard) ? keepBoard : d.suggestedBoardId };
+        // Squad nova: código e nome vêm do nome do projeto no Jira ("12 |Squad Renda Variável"), só se estiverem vazios
+        if (isNew) {
+          if (!p.code.trim() && d.suggested?.code) next.code = d.suggested.code;
+          if (!p.name.trim() && d.suggested?.name) {
+            next.name = d.suggested.name;
+            if (!teamTouchedRef.current) next.teamFieldValue = teamFrom(d.suggested.name);
+          }
+        }
+        return next;
+      });
     } catch (e) {
       setLookupState("error");
       setLookupError((e as Error).message);
     }
-  }, []);
+  }, [isNew]);
 
   // Edição: confere o projeto atual ao abrir
   useEffect(() => {

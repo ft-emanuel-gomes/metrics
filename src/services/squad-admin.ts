@@ -6,7 +6,7 @@
  */
 
 import type { Methodology } from "@/config/squads";
-import { RegistryValidationError, type SquadInput } from "@/lib/squad-registry-rules";
+import { RegistryValidationError, parseJiraProjectName, type SquadInput } from "@/lib/squad-registry-rules";
 import { fetchJiraProject, listBoardsByProject, teamFieldHasItems, type JiraBoardOption } from "./jira-boards";
 
 export interface JiraLookup {
@@ -16,6 +16,8 @@ export interface JiraLookup {
   suggestedBoardId: number | null;
   /** null = não informado ou não foi possível conferir */
   teamFieldHasItems: boolean | null;
+  /** Código e nome da squad lidos do nome do projeto no Jira ("12 |Squad Renda Variável") */
+  suggested: { code?: string; name?: string };
 }
 
 const preferredType = (m: Methodology) => (m === "kanban" ? "kanban" : "scrum");
@@ -29,7 +31,13 @@ export async function lookupJira(projectKey: string, methodology: Methodology, t
   ]);
   const boards = project ? await listBoardsByProject(key).catch(() => []) : [];
   const suggested = boards.find((b) => b.type === preferredType(methodology)) ?? boards[0];
-  return { project, boards, suggestedBoardId: suggested?.id ?? null, teamFieldHasItems: teamField };
+  return {
+    project,
+    boards,
+    suggestedBoardId: suggested?.id ?? null,
+    teamFieldHasItems: teamField,
+    suggested: project ? parseJiraProjectName(project.name) : {},
+  };
 }
 
 /** Confere no Jira antes de gravar. Lança RegistryValidationError quando não pode salvar; devolve os avisos. */

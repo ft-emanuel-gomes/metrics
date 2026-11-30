@@ -10,6 +10,7 @@ import {
   removeValueStream,
   reorderValueStreams,
   setSquadActive,
+  parseJiraProjectName,
   slugify,
   uniqueSlug,
   validateSquadInput,
@@ -149,5 +150,18 @@ describe("value streams", () => {
     expect(buildNav(d, () => true).map((g) => g.valueStream.id)).toEqual(["operacao", "oferta", "crescimento", "relacionamento"]);
     expect(() => reorderValueStreams(seed(), ["oferta", "operacao"])).toThrow(RegistryValidationError);
     expect(() => reorderValueStreams(seed(), ["oferta", "oferta", "crescimento", "relacionamento"])).toThrow(RegistryValidationError);
+  });
+});
+
+describe("código e nome a partir do projeto no Jira", () => {
+  it('lê o padrão "<código> |<nome>" dos projetos das squads', () => {
+    expect(parseJiraProjectName("12 |Squad Renda Variável")).toEqual({ code: "12", name: "Squad Renda Variável" });
+    expect(parseJiraProjectName("09 |Squad Banking")).toEqual({ code: "09", name: "Squad Banking" });
+    expect(parseJiraProjectName("7 - Squad Assessoria")).toEqual({ code: "07", name: "Squad Assessoria" });
+  });
+
+  it("fora do padrão: só o nome, sem código", () => {
+    expect(parseJiraProjectName("Épicos")).toEqual({ name: "Épicos" });
+    expect(parseJiraProjectName("  ")).toEqual({});
   });
 });
