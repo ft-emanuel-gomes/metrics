@@ -24,17 +24,25 @@ const VOLATILE = /^(generatedAt|asOf|updatedAt|fetchedAt|timestamp|_source|lastS
 const clean = (v) =>
   Array.isArray(v) ? v.map(clean) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !VOLATILE.test(k)).map(([k, x]) => [k, clean(x)])) : v;
 
+// Objeto da squad na resposta: compara só os campos de antes do cadastro (o cadastro acrescenta value stream,
+// perfil e situação, que não mudam nenhum número)
+const SQUAD_FIELDS = ["code", "project", "name", "slug", "methodology", "boardId", "teamSize", "r2FixVersion", "teamFieldValue"];
+const normalize = (d) =>
+  d && typeof d === "object" && d.squad && typeof d.squad === "object"
+    ? { ...d, squad: Object.fromEntries(SQUAD_FIELDS.filter((k) => k in d.squad).map((k) => [k, d.squad[k]])) }
+    : d;
+
 const snap = {};
 for (const slug of slugs) {
   const r = await fetch(`${BASE}/api/metrics/${slug}`, { headers: { cookie } });
   const body = await r.json().catch(() => null);
-  snap[slug] = { status: r.status, data: clean(body) };
+  snap[slug] = { status: r.status, data: normalize(clean(body)) };
   console.log(`${slug}: ${r.status}`);
 }
 fs.writeFileSync(out, JSON.stringify(snap, null, 1));
 
 if (compare) {
-  const before = JSON.parse(fs.readFileSync(compare, "utf8"));
+  const before = Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(compare, "utf8"))).map(([k, v]) => [k, { ...v, data: normalize(v.data) }]));
   let diffs = 0;
   for (const slug of slugs) {
     const a = JSON.stringify(before[slug]);

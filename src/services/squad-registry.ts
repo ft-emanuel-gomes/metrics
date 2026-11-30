@@ -58,15 +58,24 @@ export async function loadRegistry(): Promise<SquadRegistryData & Partial<Audite
   }
 }
 
+/** Squad para o app: sem os campos de auditoria (quem cadastrou/alterou fica só na API de administração). */
+export type Squad = Omit<SquadRecord, "createdAt" | "createdBy" | "updatedAt" | "updatedBy">;
+
+function withoutAudit(s: SquadRecord): Squad {
+  const { createdAt, createdBy, updatedAt, updatedBy, ...rest } = s;
+  void createdAt; void createdBy; void updatedAt; void updatedBy;
+  return rest;
+}
+
 /** Squad pelo slug. Desativada só com `includeInactive` (telas de administração). */
-export async function getSquad(slug: string, opts: { includeInactive?: boolean } = {}): Promise<SquadRecord | null> {
+export async function getSquad(slug: string, opts: { includeInactive?: boolean } = {}): Promise<Squad | null> {
   const s = (await loadRegistry()).squads.find((x) => x.slug === slug);
-  return s && (s.active || opts.includeInactive) ? s : null;
+  return s && (s.active || opts.includeInactive) ? withoutAudit(s) : null;
 }
 
 /** Squads na ordem do cadastro (a das 9 atuais, as novas no fim). */
-export async function listSquads(opts: { includeInactive?: boolean } = {}): Promise<SquadRecord[]> {
-  return (await loadRegistry()).squads.filter((s) => s.active || opts.includeInactive);
+export async function listSquads(opts: { includeInactive?: boolean } = {}): Promise<Squad[]> {
+  return (await loadRegistry()).squads.filter((s) => s.active || opts.includeInactive).map(withoutAudit);
 }
 
 export async function listValueStreams(): Promise<ValueStream[]> {

@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
-import { listSquads, type SquadRecord } from "@/services/squad-registry";
+import { listSquads } from "@/services/squad-registry";
 import type { SquadConfig } from "@/config/squads";
 
 /** Só os campos da squad (sem auditoria do cadastro) para o componente do navegador. */
-const toSquadConfig = ({ code, project, name, slug, methodology, boardId, teamSize, r2FixVersion, teamFieldValue }: SquadRecord): SquadConfig => ({
+const toSquadConfig = ({ code, project, name, slug, methodology, boardId, teamSize, r2FixVersion, teamFieldValue }: SquadConfig): SquadConfig => ({
   code, project, name, slug, methodology, boardId, teamSize, r2FixVersion, teamFieldValue,
 });
 import ThemedLogo from "@/components/ui/ThemedLogo";
