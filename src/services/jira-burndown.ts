@@ -5,7 +5,7 @@ import { fetchChangelog } from "./jira-changelog";
 import { calculateSprintBurndown, doneAt, type BurndownIssue, type SprintBurndownResult } from "@/metrics/sprint-burndown";
 import { resolveWindowStartMs } from "./live-sprint-metrics";
 import { getSprintNamer } from "./sprint-display";
-import { sprintAllocationHours, type AllocationSub } from "@/metrics/sprint-executive";
+import { UNASSIGNED_ID, peopleAllocation, sprintAllocationHours, type AllocationSub, type ExecPerson } from "@/metrics/sprint-executive";
 
 /** Link entre issues como o Jira devolve (só o que o app usa). */
 export interface RawIssueLink {
@@ -103,18 +103,50 @@ export async function readHistory(r: RawSearchIssue, sprintId: number) {
   return { transitions, sprintAddedAt };
 }
 
+/** Responsável do Jira (campo assignee) com a foto 48x48. Sem responsável: null. */
+export function readAssignee(value: unknown): ExecPerson | null {
+  const a = value as { accountId?: string; displayName?: string; avatarUrls?: Record<string, string> } | null | undefined;
+  if (!a?.accountId) return null;
+  return { accountId: a.accountId, name: a.displayName || "Sem nome", avatarUrl: a.avatarUrls?.["48x48"] || a.avatarUrls?.["32x32"] };
+}
+
+export interface BurndownPersonOptions {
+  /**
+   * Filtro por colaborador (responsável ATUAL no Jira): accountId, ou UNASSIGNED_ID ("") para "Sem responsável".
+   * Ausente = time todo.
+   */
+  person?: string;
+  /** Devolver a lista de pessoas com itens na sprint (só para quem pode usar o filtro) */
+  includePeople?: boolean;
+}
+
+export interface SprintBurndownResponse extends SprintBurndownResult {
+  /** Pessoas com itens na sprint (cards ou subtasks), "Sem responsável" por último; só com includePeople */
+  people?: ExecPerson[];
+  /** Pessoa filtrada (null = time todo) */
+  person?: ExecPerson | null;
+}
+
 /**
  * Burndown da sprint vigente — SEMPRE em tempo real (sem cache).
  * - cards: standard issues (quantidade de cards)
  * - hours: Sub-task e Sub-bug, pelo Original Estimate em horas. Subtask entra no escopo no momento mais tardio
  *   entre a criação dela e a entrada do card pai (ou dela) na sprint; sai do restante quando é concluída.
  *   Lista também as subtasks da sprint sem estimativa (todas precisam estar estimadas).
+ *
+ * Filtro por colaborador (regra de negócio; responsável ATUAL do Jira, sem histórico de troca):
+ * - cards: itens = cards E subtasks em que a pessoa é a responsável (cada item vale 1), mesma noção de "Itens"
+ *   da coluna Engenheiros do Resumo executivo;
+ * - hours: mesma divisão de horas da coluna Engenheiros (peopleAllocation): horas da subtask vão para o
+ *   responsável da subtask; o que a estimativa do card passa da soma das subtasks vai para o responsável do card.
+ *   A soma das pessoas = total do time.
  */
 export async function fetchSprintBurndown(
   squad: SquadConfig,
   issueTypeFilter?: (type: string) => boolean,
-  mode: BurndownMode = "cards"
-): Promise<SprintBurndownResult | null> {
+  mode: BurndownMode = "cards",
+  opts: BurndownPersonOptions = {}
+): Promise<SprintBurndownResponse | null> {
   if (squad.methodology !== "sprint") return null;
   const sprint = await fetchActiveSprint(squad.boardId);
   if (!sprint) return null;
@@ -122,80 +154,103 @@ export async function fetchSprintBurndown(
   const sprintInfo = { id: sprint.id, name: (await getSprintNamer())(sprint.name, sprint.startDate), startDate: sprint.startDate, endDate: sprint.endDate };
   // Mesma janela do Computador de Bordo: fechamento da sprint anterior (até 72h antes do start)
   const windowStartMs = await resolveWindowStartMs(squad.boardId, sprint);
+  const filterPerson = opts.person !== undefined;
+  // Subtasks são necessárias no modo horas, no filtro por pessoa (itens) e para montar a lista de pessoas
+  const needSubs = mode === "hours" || filterPerson || !!opts.includePeople;
 
   // Standard issues: base do modo cards e, no modo horas, de quando cada card pai entrou na sprint
   const standardRaw = await searchAll(
     `project = "${squad.project}" AND sprint = ${sprint.id} AND issuetype in ${STANDARD_TYPES} AND ${EXCLUDED}`,
-    ["issuetype", "status", "created", "timetracking"]
+    ["issuetype", "status", "created", "timetracking", "assignee"]
   );
   const standard: BurndownIssue[] = [];
   const cardEstimate = new Map<string, number>();
+  const assigneeOf = new Map<string, ExecPerson | null>();
   for (const r of standardRaw) {
     const { transitions, sprintAddedAt } = await readHistory(r, sprint.id);
     standard.push({ key: r.key, issueType: r.fields.issuetype.name, status: r.fields.status.name, created: r.fields.created, transitions, sprintAddedAt });
     cardEstimate.set(r.key, (Number(r.fields.timetracking?.originalEstimateSeconds) || 0) / 3600);
-  }
-
-  if (mode === "cards") {
-    const issues = issueTypeFilter ? standard.filter((i) => issueTypeFilter(i.issueType)) : standard;
-    return calculateSprintBurndown(issues, sprintInfo, new Date(), "cards", { windowStartMs });
+    assigneeOf.set(r.key, readAssignee(r.fields.assignee));
   }
 
   const parents = new Map(standard.map((p) => [p.key, p]));
-  const subsRaw = await searchAll(
-    `project = "${squad.project}" AND sprint = ${sprint.id} AND issuetype in ${SUBTASK_TYPES} AND ${EXCLUDED}`,
-    ["issuetype", "status", "created", "parent", "timetracking"]
-  );
   const subs: BurndownIssue[] = [];
   const subParent = new Map<string, string>();
   const unestimated: string[] = [];
-  for (const r of subsRaw) {
-    // Card pai cancelado/rejeitado: a subtask não conta (nem na lista de sem estimativa)
-    if (hasCanceledParent(r)) continue;
-    const parentKey = r.fields.parent?.key;
-    const parent = parentKey ? parents.get(parentKey) : undefined;
-    // Mesmo filtro de tipos da tela: a subtask segue o tipo do card pai
-    const parentType = parent?.issueType || r.fields.parent?.fields?.issuetype?.name;
-    if (issueTypeFilter && parentType && !issueTypeFilter(parentType)) continue;
-
-    const seconds = Number(r.fields.timetracking?.originalEstimateSeconds) || 0;
-    if (seconds <= 0) unestimated.push(r.key);
-    const { transitions, sprintAddedAt } = await readHistory(r, sprint.id);
-    const parentAdded = parent ? parent.sprintAddedAt : undefined;
-    const parentDoneMs = parent ? doneAt(parent) : null;
-    const scopeMs = Math.max(
-      new Date(r.fields.created).getTime(),
-      sprintAddedAt ? new Date(sprintAddedAt).getTime() : 0,
-      parentAdded ? new Date(parentAdded).getTime() : 0
+  if (needSubs) {
+    const subsRaw = await searchAll(
+      `project = "${squad.project}" AND sprint = ${sprint.id} AND issuetype in ${SUBTASK_TYPES} AND ${EXCLUDED}`,
+      ["issuetype", "status", "created", "parent", "timetracking", "assignee"]
     );
-    if (parentKey) subParent.set(r.key, parentKey);
-    subs.push({
-      key: r.key,
-      issueType: r.fields.issuetype.name,
-      status: r.fields.status.name,
-      created: r.fields.created,
-      transitions,
-      sprintAddedAt: new Date(scopeMs).toISOString(),
-      parentDoneAt: parentDoneMs !== null ? new Date(parentDoneMs).toISOString() : undefined,
-      weight: seconds / 3600,
-    });
+    for (const r of subsRaw) {
+      // Card pai cancelado/rejeitado: a subtask não conta (nem na lista de sem estimativa)
+      if (hasCanceledParent(r)) continue;
+      const parentKey = r.fields.parent?.key;
+      const parent = parentKey ? parents.get(parentKey) : undefined;
+      // Mesmo filtro de tipos da tela: a subtask segue o tipo do card pai
+      const parentType = parent?.issueType || r.fields.parent?.fields?.issuetype?.name;
+      if (issueTypeFilter && parentType && !issueTypeFilter(parentType)) continue;
+
+      const seconds = Number(r.fields.timetracking?.originalEstimateSeconds) || 0;
+      const { transitions, sprintAddedAt } = await readHistory(r, sprint.id);
+      const parentAdded = parent ? parent.sprintAddedAt : undefined;
+      const parentDoneMs = parent ? doneAt(parent) : null;
+      const scopeMs = Math.max(
+        new Date(r.fields.created).getTime(),
+        sprintAddedAt ? new Date(sprintAddedAt).getTime() : 0,
+        parentAdded ? new Date(parentAdded).getTime() : 0
+      );
+      const assignee = readAssignee(r.fields.assignee);
+      assigneeOf.set(r.key, assignee);
+      // Sem estimativa: só as do time todo ou as da pessoa filtrada
+      if (seconds <= 0 && (!filterPerson || (assignee?.accountId ?? UNASSIGNED_ID) === opts.person)) unestimated.push(r.key);
+      if (parentKey) subParent.set(r.key, parentKey);
+      subs.push({
+        key: r.key,
+        issueType: r.fields.issuetype.name,
+        status: r.fields.status.name,
+        created: r.fields.created,
+        transitions,
+        sprintAddedAt: new Date(scopeMs).toISOString(),
+        parentDoneAt: parentDoneMs !== null ? new Date(parentDoneMs).toISOString() : undefined,
+        weight: seconds / 3600,
+      });
+    }
+  }
+
+  const startMs = new Date(sprint.startDate).getTime();
+  const winMs = Math.min(windowStartMs, startMs);
+  const isPrior = (d: number | null) => d !== null && d < winMs;
+  const idOf = (key: string) => assigneeOf.get(key)?.accountId ?? UNASSIGNED_ID;
+  const typedCards = issueTypeFilter ? standard.filter((i) => issueTypeFilter(i.issueType)) : standard;
+
+  // Pessoas com itens NESTA sprint (cards do filtro de tipos e subtasks), sem o que foi concluído antes da janela
+  const people = opts.includePeople ? listPeople([...typedCards, ...subs].filter((i) => !isPrior(doneAt(i))), assigneeOf) : undefined;
+  const person = filterPerson ? personOf(opts.person as string, assigneeOf) : null;
+  const extra = { ...(people ? { people } : {}), person };
+
+  if (mode === "cards") {
+    const issues = filterPerson
+      ? [...typedCards, ...subs.map((s) => ({ ...s, weight: undefined }))].filter((i) => idOf(i.key) === opts.person)
+      : typedCards;
+    return { ...calculateSprintBurndown(issues, sprintInfo, new Date(), "cards", { windowStartMs }), ...extra };
   }
 
   // Mesma base do Resumo executivo e da Capacidade: comprometido DESTA sprint (sprintAllocationHours).
   // Em cada instante t entram só os itens que já estavam no escopo, e "concluído" só o que já tinha sido concluído.
-  const startMs = new Date(sprint.startDate).getTime();
-  const winMs = Math.min(windowStartMs, startMs);
-  const isPrior = (d: number | null) => d !== null && d < winMs;
   // Concluído na lacuna (janela até o start) conta na nova sprint, queimando logo após o início
   const norm = (d: number | null) => (d !== null && d <= startMs ? startMs + 1 : d);
   const scopeOf = (i: BurndownIssue) => new Date(i.sprintAddedAt || i.created).getTime();
   const cardItems = standard
     .map((c) => ({ c, doneMs: doneAt(c) }))
     .filter((x) => !isPrior(x.doneMs))
-    .map((x) => ({ scope: scopeOf(x.c), card: { key: x.c.key, estimateHours: cardEstimate.get(x.c.key) ?? 0, doneAtMs: norm(x.doneMs) } }));
-  const subItems: { scope: number; sub: AllocationSub }[] = subs.map((s) => ({
+    .map((x) => ({
+      scope: scopeOf(x.c),
+      card: { key: x.c.key, estimateHours: cardEstimate.get(x.c.key) ?? 0, doneAtMs: norm(x.doneMs), assignee: assigneeOf.get(x.c.key) ?? null },
+    }));
+  const subItems: { scope: number; sub: AllocationSub & { assignee?: ExecPerson | null } }[] = subs.map((s) => ({
     scope: scopeOf(s),
-    sub: { key: s.key, parentKey: subParent.get(s.key) ?? null, hours: s.weight ?? 0, doneAtMs: doneAt(s) },
+    sub: { key: s.key, parentKey: subParent.get(s.key) ?? null, hours: s.weight ?? 0, doneAtMs: doneAt(s), assignee: assigneeOf.get(s.key) ?? null },
   }));
   // Canceladas/rejeitadas: entram em todo instante, só para descontar da estimativa do card pai
   const canceledRaw = await searchAll(
@@ -211,7 +266,7 @@ export async function fetchSprintBurndown(
       sub: { key: r.key, parentKey, hours: (Number(r.fields.timetracking?.originalEstimateSeconds) || 0) / 3600, doneAtMs: null, canceled: true },
     });
   }
-  const allocationAt = (t: number) => {
+  const itemsAt = (t: number) => {
     const cardsT = cardItems
       .filter((x) => x.scope <= t)
       .map((x) => ({ ...x.card, doneAtMs: x.card.doneAtMs !== null && x.card.doneAtMs <= t ? x.card.doneAtMs : null }));
@@ -224,8 +279,39 @@ export async function fetchSprintBurndown(
         const n = norm(d) as number;
         return { ...x.sub, doneAtMs: n <= t ? n : null };
       });
-    return sprintAllocationHours(cardsT, subsT, isPrior);
+    return { cardsT, subsT };
   };
+  const allocationAt = filterPerson
+    ? (t: number) => {
+        // Horas da pessoa no instante t, pela mesma divisão da coluna Engenheiros
+        const { cardsT, subsT } = itemsAt(t);
+        const p = peopleAllocation(cardsT, subsT, isPrior).find((x) => x.accountId === opts.person);
+        return p ? { total: p.allocatedHours, done: p.doneHours } : { total: 0, done: 0 };
+      }
+    : (t: number) => {
+        const { cardsT, subsT } = itemsAt(t);
+        return sprintAllocationHours(cardsT, subsT, isPrior);
+      };
 
-  return { ...calculateSprintBurndown(subs, sprintInfo, new Date(), "hours", { windowStartMs, allocationAt }), unestimated };
+  return { ...calculateSprintBurndown(subs, sprintInfo, new Date(), "hours", { windowStartMs, allocationAt }), unestimated, ...extra };
+}
+
+/** Pessoas dos itens, por nome; "Sem responsável" por último. */
+function listPeople(items: BurndownIssue[], assigneeOf: Map<string, ExecPerson | null>): ExecPerson[] {
+  const byId = new Map<string, ExecPerson>();
+  for (const i of items) {
+    const p = assigneeOf.get(i.key) ?? null;
+    const id = p?.accountId ?? UNASSIGNED_ID;
+    if (!byId.has(id)) byId.set(id, p ?? { accountId: UNASSIGNED_ID, name: "Sem responsável" });
+  }
+  return [...byId.values()].sort((a, b) => {
+    if ((a.accountId === UNASSIGNED_ID) !== (b.accountId === UNASSIGNED_ID)) return a.accountId === UNASSIGNED_ID ? 1 : -1;
+    return a.name.localeCompare(b.name, "pt-BR");
+  });
+}
+
+function personOf(accountId: string, assigneeOf: Map<string, ExecPerson | null>): ExecPerson {
+  if (accountId === UNASSIGNED_ID) return { accountId: UNASSIGNED_ID, name: "Sem responsável" };
+  for (const p of assigneeOf.values()) if (p?.accountId === accountId) return p;
+  return { accountId, name: "Colaborador sem itens na sprint" };
 }

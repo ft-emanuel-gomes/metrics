@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import type { SprintBurndownResult } from "@/metrics/sprint-burndown";
+import type { SprintBurndownResponse as SprintBurndownResult } from "@/services/jira-burndown";
 import { useChartTheme } from "@/lib/use-chart-theme";
 
 interface SprintBurndownProps {
@@ -37,16 +37,22 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
   const [state, setState] = useState<"loading" | "ok" | "empty" | "error">("loading");
   const [message, setMessage] = useState("");
   const [hoursMode, setHoursMode] = useState(false);
+  // Filtro por colaborador: só para administradores e Tech Leadership (a API informa em canFilterPeople)
+  const [canFilterPeople, setCanFilterPeople] = useState(false);
+  /** null = time todo; "none" = sem responsável; senão o accountId */
+  const [person, setPerson] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const qs = new URLSearchParams();
       if (issueType) qs.set("issueType", issueType);
       if (hoursMode) qs.set("mode", "hours");
+      if (person !== null) qs.set("person", person);
       const s = qs.toString();
       const res = await fetch(`/api/burndown/${squadSlug}${s ? `?${s}` : ""}`, { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || "Falha ao buscar a sprint");
+      setCanFilterPeople(json.canFilterPeople === true);
       if (!json.burndown) { setData(null); setState("empty"); return; }
       setData(json.burndown as SprintBurndownResult);
       setState("ok");
@@ -54,7 +60,7 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
       setMessage(e instanceof Error ? e.message : "Erro ao buscar o burndown");
       setState("error");
     }
-  }, [squadSlug, issueType, hoursMode]);
+  }, [squadSlug, issueType, hoursMode, person]);
 
   useEffect(() => {
     load();
@@ -68,8 +74,29 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
     <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
       <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">
         Burndown{data ? ` — ${data.sprint.name}` : " da sprint"}
+        {data?.person && <span className="normal-case" style={{ color: "var(--ds-color-content-title)" }}> · {data.person.name}</span>}
       </h3>
-      <div className="flex shrink-0 items-center gap-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-3">
+        {canFilterPeople && (
+          <label className="flex items-center gap-1.5 text-[11px] font-semibold t-secondary">
+            Colaborador
+            <select
+              value={person ?? ""}
+              onChange={(e) => { setState("loading"); setPerson(e.target.value === "" ? null : e.target.value); }}
+              className="theme-input max-w-[190px] rounded-md py-0.5 text-[11px]"
+              aria-label="Filtrar o Burndown por colaborador"
+            >
+              <option value="">Time todo</option>
+              {(data?.people ?? []).map((p) => (
+                <option key={p.accountId || "none"} value={p.accountId || "none"}>{p.name}</option>
+              ))}
+              {/* Pessoa escolhida que saiu da sprint continua selecionável até trocar */}
+              {person !== null && data?.person && !(data.people ?? []).some((p) => (p.accountId || "none") === person) && (
+                <option value={person}>{data.person.name}</option>
+              )}
+            </select>
+          </label>
+        )}
         {/* Chave: desligada = quantidade de cards; ligada = horas alocadas (mesma base do Resumo executivo) */}
         <button
           type="button"
