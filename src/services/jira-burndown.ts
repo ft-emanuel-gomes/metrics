@@ -1,6 +1,6 @@
 import { getJiraClient } from "./jira-client";
 import type { SquadConfig } from "@/config/squads";
-import { fetchActiveSprint } from "./jira-sprints";
+import { fetchActiveSprint, fetchClosedSprints, type SprintData } from "./jira-sprints";
 import { fetchChangelog } from "./jira-changelog";
 import { calculateSprintBurndown, doneAt, type BurndownIssue, type SprintBurndownResult } from "@/metrics/sprint-burndown";
 import { resolveWindowStartMs } from "./live-sprint-metrics";
@@ -118,6 +118,21 @@ export interface BurndownPersonOptions {
   person?: string;
   /** Devolver a lista de pessoas com itens na sprint (só para quem pode usar o filtro) */
   includePeople?: boolean;
+  /**
+   * Sprint do Burndown: a vigente ou uma das 2 últimas encerradas (regra de negócio). Ausente = a vigente;
+   * sem vigente, a encerrada mais recente.
+   */
+  sprintId?: number;
+}
+
+/** Sprints que o Burndown aceita: vigente e as 2 últimas encerradas (mais recente primeiro). */
+export interface BurndownSprintOption {
+  id: number;
+  name: string;
+  state: "active" | "closed";
+  startDate: string;
+  /** Fim: o do Jira (vigente) ou o encerramento (encerrada) */
+  endDate: string;
 }
 
 export interface SprintBurndownResponse extends SprintBurndownResult {
@@ -125,7 +140,20 @@ export interface SprintBurndownResponse extends SprintBurndownResult {
   people?: ExecPerson[];
   /** Pessoa filtrada (null = time todo) */
   person?: ExecPerson | null;
+  sprintState: "active" | "closed";
+  /** Opções do seletor de sprint */
+  availableSprints: BurndownSprintOption[];
 }
+
+export class BurndownSprintNotAllowedError extends Error {
+  constructor(sprintId: number) {
+    super(`A sprint ${sprintId} não está entre as do Burndown (vigente e as 2 últimas encerradas da squad).`);
+    this.name = "BurndownSprintNotAllowedError";
+  }
+}
+
+/** Quantas sprints encerradas o Burndown oferece além da vigente. */
+export const BURNDOWN_CLOSED_SPRINTS = 2;
 
 /**
  * Burndown da sprint vigente — SEMPRE em tempo real (sem cache).
@@ -148,10 +176,30 @@ export async function fetchSprintBurndown(
   opts: BurndownPersonOptions = {}
 ): Promise<SprintBurndownResponse | null> {
   if (squad.methodology !== "sprint") return null;
-  const sprint = await fetchActiveSprint(squad.boardId);
+  const [active, closed, namer] = await Promise.all([
+    fetchActiveSprint(squad.boardId),
+    fetchClosedSprints(squad.boardId, BURNDOWN_CLOSED_SPRINTS).catch(() => []),
+    getSprintNamer(),
+  ]);
+  // Encerrada: fim = encerramento (completeDate), mesma regra de datas das sprints concluídas
+  const endOf = (s: SprintData) => (s.state === "closed" ? s.completeDate || s.endDate : s.endDate);
+  const options = [...(active ? [active] : []), ...closed];
+  const availableSprints: BurndownSprintOption[] = options.map((s) => ({
+    id: s.id,
+    name: namer(s.name, s.startDate),
+    state: s.state === "active" ? "active" : "closed",
+    startDate: s.startDate,
+    endDate: endOf(s),
+  }));
+  const sprint = opts.sprintId !== undefined ? options.find((s) => s.id === opts.sprintId) : options[0];
+  if (opts.sprintId !== undefined && !sprint) throw new BurndownSprintNotAllowedError(opts.sprintId);
   if (!sprint) return null;
+  const isClosed = sprint.state === "closed";
   // Nome no padrão "Sprint N - RN"
-  const sprintInfo = { id: sprint.id, name: (await getSprintNamer())(sprint.name, sprint.startDate), startDate: sprint.startDate, endDate: sprint.endDate };
+  const sprintInfo = { id: sprint.id, name: namer(sprint.name, sprint.startDate), startDate: sprint.startDate, endDate: endOf(sprint) };
+  // Instante de leitura: agora (vigente) ou o encerramento (encerrada: o que veio depois não conta nela)
+  const asOf = isClosed ? new Date(endOf(sprint)) : new Date();
+  const meta = { sprintState: (isClosed ? "closed" : "active") as "active" | "closed", availableSprints };
   // Mesma janela do Computador de Bordo: fechamento da sprint anterior (até 72h antes do start)
   const windowStartMs = await resolveWindowStartMs(squad.boardId, sprint);
   const filterPerson = opts.person !== undefined;
@@ -224,16 +272,20 @@ export async function fetchSprintBurndown(
   const idOf = (key: string) => assigneeOf.get(key)?.accountId ?? UNASSIGNED_ID;
   const typedCards = issueTypeFilter ? standard.filter((i) => issueTypeFilter(i.issueType)) : standard;
 
-  // Pessoas com itens NESTA sprint (cards do filtro de tipos e subtasks), sem o que foi concluído antes da janela
-  const people = opts.includePeople ? listPeople([...typedCards, ...subs].filter((i) => !isPrior(doneAt(i))), assigneeOf) : undefined;
+  // Pessoas com itens NESTA sprint, sem o que foi concluído antes da janela. Mesma base de cada modo:
+  // cards = cards do filtro de tipos + subtasks; horas = todos os cards com horas (a conta de horas do time inclui
+  // a estimativa dos cards de qualquer tipo) + subtasks. Assim a soma das pessoas sempre fecha com o time.
+  const people = opts.includePeople
+    ? listPeople([...(mode === "hours" ? standard : typedCards), ...subs].filter((i) => !isPrior(doneAt(i))), assigneeOf)
+    : undefined;
   const person = filterPerson ? personOf(opts.person as string, assigneeOf) : null;
-  const extra = { ...(people ? { people } : {}), person };
+  const extra = { ...(people ? { people } : {}), person, ...meta };
 
   if (mode === "cards") {
     const issues = filterPerson
       ? [...typedCards, ...subs.map((s) => ({ ...s, weight: undefined }))].filter((i) => idOf(i.key) === opts.person)
       : typedCards;
-    return { ...calculateSprintBurndown(issues, sprintInfo, new Date(), "cards", { windowStartMs }), ...extra };
+    return { ...calculateSprintBurndown(issues, sprintInfo, asOf, "cards", { windowStartMs }), ...extra };
   }
 
   // Mesma base do Resumo executivo e da Capacidade: comprometido DESTA sprint (sprintAllocationHours).
@@ -293,7 +345,7 @@ export async function fetchSprintBurndown(
         return sprintAllocationHours(cardsT, subsT, isPrior);
       };
 
-  return { ...calculateSprintBurndown(subs, sprintInfo, new Date(), "hours", { windowStartMs, allocationAt }), unestimated, ...extra };
+  return { ...calculateSprintBurndown(subs, sprintInfo, asOf, "hours", { windowStartMs, allocationAt }), unestimated, ...extra };
 }
 
 /** Pessoas dos itens, por nome; "Sem responsável" por último. */

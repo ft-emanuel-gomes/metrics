@@ -156,6 +156,9 @@ export function calculateSprintBurndown(
   const added = alloc ? round1(Math.max(0, alloc(Infinity).total - alloc(startMs).total)) : sum(issues.filter((i) => scopeAt(i) > startMs));
   const completed = alloc ? round1(alloc(nowMs).done) : sum(issues.filter((i) => doneMs(i) !== null));
   const priorWork = alloc ? 0 : sum(all.filter(isPrior));
+  // Sprint encerrada (now = encerramento): o que foi concluído DEPOIS (card que passou para a próxima sprint e
+  // foi entregue lá) não conta como concluído nela; fica como restante (transbordo)
+  const completedAt = alloc ? completed : sum(issues.filter((i) => doneMs(i) !== null && (doneMs(i) as number) <= nowMs));
   const remainingNow = remainingAt(nowMs);
   const ideal = (x: number) => Math.max(committed * (1 - x / totalDays), 0);
   const xOf = (t: number) => (t - startMs) / DAY_MS;
@@ -193,7 +196,7 @@ export function calculateSprintBurndown(
     totalDays: Math.round(totalDays * 1000) / 1000,
     committed,
     added,
-    completed,
+    completed: completedAt,
     priorWork,
     remaining: remainingNow,
     idealNow: Math.round(ideal(xOf(Math.min(nowMs, endMs))) * 10) / 10,
