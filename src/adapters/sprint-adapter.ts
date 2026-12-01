@@ -2,7 +2,6 @@ import type { SquadConfig } from "@/config/squads";
 import { getLatestSprints, type SprintData } from "@/services/jira-sprints";
 import {
   fetchCompletedIssues,
-  fetchCompletedIssuesWithChangelogs,
   fetchSpilledIssues,
   fetchStandardIssuesWithEstimates,
   fetchSubtasksWithParent,
@@ -14,6 +13,7 @@ import {
 } from "@/services/jira-search";
 import { fetchChangelogsBatch, fetchFlaggedSinceBatch, fetchSprintAdditionDates } from "@/services/jira-changelog";
 import { resolveSprintCapacity } from "@/services/capacity-resolver";
+import { fetchSprintCompletedIssues } from "@/services/s3-sync-on-demand";
 import { fetchProjectVersions, findActiveRelease } from "@/services/jira-versions";
 import { calculateCycleTimeP85, generateCycleTimeNote } from "@/metrics/cycle-time";
 import { calculateThroughput } from "@/metrics/throughput";
@@ -89,28 +89,8 @@ export async function fetchSprintDashboard(
     // Garante que itens concluídos após o endDate planejado sejam capturados
     const effectiveEndDate = sprint.completeDate || sprint.endDate;
 
-    // OTIMIZADO: Buscar issues concluídas COM changelogs inline (1-2 requests em vez de 15+)
-    let completedWithCL = await fetchCompletedIssuesWithChangelogs(
-      squad.project,
-      sprint.id,
-      sprint.startDate,
-      effectiveEndDate
-    );
-
-    // Buscar itens de Design concluídos no período (sem filtro de sprint)
-    const designItems = await fetchCompletedIssuesWithChangelogs(
-      squad.project,
-      null, // Sem sprint — busca por período
-      sprint.startDate,
-      effectiveEndDate
-    );
-    // Filtrar apenas Design e evitar duplicatas (issues que já estão na sprint)
-    const existingKeys = new Set(completedWithCL.map((i) => i.key));
-    const designExtras = designItems.filter(
-      (i) => (i.issueType === "Design") && !existingKeys.has(i.key)
-    );
-    // Mesclar Design extras à lista de concluídos
-    completedWithCL = [...completedWithCL, ...designExtras];
+    // Concluídos com changelogs: regra pela data de início da sprint (src/metrics/sprint-scope.ts)
+    let completedWithCL = await fetchSprintCompletedIssues(squad, sprint);
 
     // Aplicar filtro por issue type (se ativo)
     if (issueTypeFilter && issueTypeFilter.length > 0) {

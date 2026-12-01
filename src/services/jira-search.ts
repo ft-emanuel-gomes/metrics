@@ -2,6 +2,7 @@ import { getJiraClient } from "./jira-client";
 import { getCacheManager } from "@/cache/cache-manager";
 import { CACHE_TTLS, JIRA_FLAGGED_FIELD, isFlaggedValue } from "@/config/jira";
 import { hashString } from "@/lib/utils";
+import { doneWithinWindow } from "@/metrics/sprint-scope";
 
 /**
  * Modelo interno de issue do Jira
@@ -148,11 +149,10 @@ export async function fetchCompletedIssuesWithChangelogs(
   startDate: string,
   endDate: string
 ): Promise<JiraIssueWithChangelog[]> {
-  const cache = getCacheManager();
   const start = startDate.split("T")[0];
   const end = endDate.split("T")[0];
-  const sprintClause = sprintId ? `AND sprint = ${sprintId}` : "";
 
+  // Regra da ÉPOCA (sprints iniciadas antes de 01/12/2026, ver src/metrics/sprint-scope.ts): concluídos no período.
   // Para sprints: buscar issues concluídas na sprint (sem DURING — Sprint Report behavior)
   // Para kanban: usar DURING com as datas da janela temporal
   let jql: string;
@@ -176,8 +176,17 @@ export async function fetchCompletedIssuesWithChangelogs(
     `.trim().replace(/\s+/g, " ");
   }
 
+  return searchCompletedWithChangelogs(jql, true);
+}
+
+/**
+ * Executa a JQL e devolve as issues com status ATUAL de conclusão, com as transições de status (changelog inline;
+ * changelog completo quando o inline vem truncado). `useCache` = 1h (sprint encerrada); sem cache para tempo real.
+ */
+async function searchCompletedWithChangelogs(jql: string, useCache: boolean): Promise<JiraIssueWithChangelog[]> {
+  const cache = getCacheManager();
   const cacheKey = `issues-cl:${hashString(jql)}`;
-  const cached = cache.get<JiraIssueWithChangelog[]>(cacheKey);
+  const cached = useCache ? cache.get<JiraIssueWithChangelog[]>(cacheKey) : undefined;
   if (cached) return cached;
 
   const client = getJiraClient();
@@ -249,12 +258,31 @@ export async function fetchCompletedIssuesWithChangelogs(
     hasMore = !response.isLast && !!nextPageToken;
   } while (hasMore);
 
-  // Cache por 1 hora (mesmo que changelogs individuais)
-  cache.set(cacheKey, allIssues, CACHE_TTLS.changelog);
+  if (useCache) cache.set(cacheKey, allIssues, CACHE_TTLS.changelog);
 
   return allIssues;
 }
 
+/**
+ * Regra full (src/metrics/sprint-scope.ts): cards QUE ESTÃO NA SPRINT no Jira, com status atual Concluído e
+ * concluídos dentro da janela [windowStartMs, endMs]. Mesma base dos "Concluídos" do Burndown.
+ */
+export async function fetchSprintScopedCompleted(
+  project: string,
+  sprintId: number,
+  windowStartMs: number,
+  endMs: number,
+  useCache: boolean
+): Promise<JiraIssueWithChangelog[]> {
+  const jql = `
+    project = "${project}"
+    AND sprint = ${sprintId}
+    AND issuetype in (História, Story, Bug, Design, "Technical Debt", Kaizen, Task, Spike)
+    AND status not in (Cancelado, CANCELADO, Rejeitado, "Lista de Pendências")
+  `.trim().replace(/\s+/g, " ");
+  const issues = await searchCompletedWithChangelogs(jql, useCache);
+  return issues.filter((i) => doneWithinWindow(i.transitions, windowStartMs, endMs));
+}
 /**
  * Busca issues que NÃO foram concluídas na sprint (transbordo).
  * Base: issues comprometidas no início, excluindo adicionadas.

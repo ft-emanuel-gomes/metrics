@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { BurndownSprintOption, SprintBurndownResponse as SprintBurndownResult } from "@/services/jira-burndown";
 import { useChartTheme } from "@/lib/use-chart-theme";
-import FilterDropdown, { type FilterGroup } from "@/components/ui/FilterDropdown";
 
 interface SprintBurndownProps {
   squadSlug: string;
@@ -34,13 +33,12 @@ const releaseOf = (name: string) => {
 /**
  * Burndown, SEMPRE em tempo real na sprint vigente. Chave no cabeçalho:
  * desligada = standard issues (cards); ligada = Sub-task e Sub-bug em horas (Original Estimate).
- * Seletor de sprints (caixinhas): vigente e as 2 últimas encerradas. Mais de uma marcada = linhas sobrepostas
- * no eixo "dia da sprint", com a linha ideal só da sprint mais recente marcada.
- * Filtro por colaborador (administradores e Tech Leadership) vale para todas as sprints marcadas.
+ * Seletor "Sprint" (lista, como o de Colaborador): vigente e as 2 últimas encerradas, UMA por vez.
+ * Filtro por colaborador (administradores e Tech Leadership) vale para a sprint escolhida.
  */
 export default function SprintBurndown({ squadSlug, issueType, embedded = false }: SprintBurndownProps) {
   const t = useChartTheme();
-  const [results, setResults] = useState<SprintBurndownResult[]>([]);
+  const [data, setData] = useState<SprintBurndownResult | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "empty" | "error">("loading");
   const [message, setMessage] = useState("");
   const [hoursMode, setHoursMode] = useState(false);
@@ -48,46 +46,33 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
   const [canFilterPeople, setCanFilterPeople] = useState(false);
   /** null = time todo; "none" = sem responsável; senão o accountId */
   const [person, setPerson] = useState<string | null>(null);
-  /** Sprints marcadas; null = padrão (vigente; sem vigente, a encerrada mais recente) */
-  const [selected, setSelected] = useState<number[] | null>(null);
+  /** Sprint escolhida; null = padrão (vigente; sem vigente, a encerrada mais recente) */
+  const [sprintId, setSprintId] = useState<number | null>(null);
   const [options, setOptions] = useState<BurndownSprintOption[]>([]);
 
   const load = useCallback(async () => {
     try {
-      const base = new URLSearchParams();
-      if (issueType) base.set("issueType", issueType);
-      if (hoursMode) base.set("mode", "hours");
-      if (person !== null) base.set("person", person);
-      const ids: (number | undefined)[] = selected ?? [undefined];
-      const responses = await Promise.all(
-        ids.map(async (id) => {
-          const qs = new URLSearchParams(base);
-          if (id !== undefined) qs.set("sprint", String(id));
-          const s = qs.toString();
-          const res = await fetch(`/api/burndown/${squadSlug}${s ? `?${s}` : ""}`, { cache: "no-store" });
-          return { ok: res.ok, json: await res.json() };
-        })
-      );
-      // Sprint marcada que saiu da lista (virou a 3ª encerrada): volta ao padrão
-      if (responses.some((r) => !r.ok && r.json?.error === "SPRINT_NOT_ALLOWED")) {
-        setSelected(null);
-        return;
-      }
-      const failed = responses.find((r) => !r.ok);
-      if (failed) throw new Error(failed.json?.message || "Falha ao buscar a sprint");
-      setCanFilterPeople(responses[0]?.json.canFilterPeople === true);
-      const list = responses.map((r) => r.json.burndown as SprintBurndownResult | null).filter((b): b is SprintBurndownResult => !!b);
-      if (list.length === 0) { setResults([]); setState("empty"); return; }
-      setOptions(list[0].availableSprints ?? []);
-      // Mais recente primeiro (define a cor principal e a linha ideal)
-      list.sort((a, b) => new Date(b.sprint.startDate).getTime() - new Date(a.sprint.startDate).getTime());
-      setResults(list);
+      const qs = new URLSearchParams();
+      if (issueType) qs.set("issueType", issueType);
+      if (hoursMode) qs.set("mode", "hours");
+      if (person !== null) qs.set("person", person);
+      if (sprintId !== null) qs.set("sprint", String(sprintId));
+      const s = qs.toString();
+      const res = await fetch(`/api/burndown/${squadSlug}${s ? `?${s}` : ""}`, { cache: "no-store" });
+      const json = await res.json();
+      // Sprint escolhida saiu da lista (virou a 3ª encerrada): volta ao padrão
+      if (!res.ok && json?.error === "SPRINT_NOT_ALLOWED") { setSprintId(null); return; }
+      if (!res.ok) throw new Error(json.message || "Falha ao buscar a sprint");
+      setCanFilterPeople(json.canFilterPeople === true);
+      if (!json.burndown) { setData(null); setState("empty"); return; }
+      setOptions(json.burndown.availableSprints ?? []);
+      setData(json.burndown as SprintBurndownResult);
       setState("ok");
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Erro ao buscar o burndown");
       setState("error");
     }
-  }, [squadSlug, issueType, hoursMode, person, selected]);
+  }, [squadSlug, issueType, hoursMode, person, sprintId]);
 
   useEffect(() => {
     load();
@@ -95,61 +80,49 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
     return () => clearInterval(id);
   }, [load]);
 
-  // Pessoas de todas as sprints marcadas (sem repetir), "Sem responsável" por último
-  const people = useMemo(() => {
-    const byId = new Map<string, { accountId: string; name: string }>();
-    for (const r of results) for (const p of r.people ?? []) if (!byId.has(p.accountId)) byId.set(p.accountId, p);
-    return [...byId.values()].sort((a, b) => (a.accountId === "") !== (b.accountId === "") ? (a.accountId === "" ? 1 : -1) : a.name.localeCompare(b.name, "pt-BR"));
-  }, [results]);
-  const selectedPerson = results.find((r) => r.person)?.person ?? null;
-
-  const sprintGroups: FilterGroup[] = useMemo(() => {
-    const groups: FilterGroup[] = [];
-    for (const s of options) {
-      const label = releaseOf(s.name);
-      let g = groups.find((x) => x.id === label);
-      if (!g) { g = { id: label, label, options: [] }; groups.push(g); }
-      g.options.push({ value: String(s.id), label: s.state === "active" ? `${s.name} · vigente` : s.name, hint: `${fmtDate(s.startDate)} – ${fmtDate(s.endDate)}` });
+  // Opções agrupadas por release, como no filtro de Sprints da Visão Geral
+  const sprintGroups = useMemo(() => {
+    const groups: { label: string; options: BurndownSprintOption[] }[] = [];
+    for (const o of options) {
+      const label = releaseOf(o.name);
+      let g = groups.find((x) => x.label === label);
+      if (!g) { g = { label, options: [] }; groups.push(g); }
+      g.options.push(o);
     }
     return groups;
   }, [options]);
-  const selectedValues = (selected ?? results.map((r) => r.sprint.id)).map(String);
-  const sprintSummary = results.map((r) => r.sprint.name).join(", ") || "—";
 
   const wrap = embedded ? "flex flex-1 flex-col justify-center" : "theme-section flex flex-col";
-  const multi = results.length > 1;
-  const single = results.length === 1 ? results[0] : null;
-
-  const badge = single
-    ? single.sprintState === "closed"
-      ? `Encerrada em ${fmtDate(single.sprint.endDate)}`
-      : "Tempo real"
-    : multi
-    ? `Comparando ${results.length} sprints`
-    : "Tempo real";
+  const badge = data?.sprintState === "closed" ? `Encerrada em ${fmtDate(data.sprint.endDate)}` : "Tempo real";
+  const selectCls = "theme-input max-w-[200px] rounded-md py-0.5 text-[11px]";
 
   const header = (
     <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
       <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">
-        Burndown{single ? ` — ${single.sprint.name}` : multi ? " — comparação de sprints" : " da sprint"}
-        {selectedPerson && <span className="normal-case" style={{ color: "var(--ds-color-content-title)" }}> · {selectedPerson.name}</span>}
+        Burndown{data ? ` — ${data.sprint.name}` : " da sprint"}
+        {data?.person && <span className="normal-case" style={{ color: "var(--ds-color-content-title)" }}> · {data.person.name}</span>}
       </h3>
       <div className="flex shrink-0 flex-wrap items-center gap-3">
         {options.length > 1 && (
-          <FilterDropdown
-            compact
-            align="right"
-            label="Sprints"
-            summary={sprintSummary}
-            groups={sprintGroups}
-            selected={selectedValues}
-            onApply={(values) => {
-              setState("loading");
-              const ids = values.map(Number).filter(Number.isFinite);
-              // Nenhuma marcada (Limpar filtro) = volta ao padrão
-              setSelected(ids.length > 0 ? ids : null);
-            }}
-          />
+          <label className="flex items-center gap-1.5 text-[11px] font-semibold t-secondary">
+            Sprint
+            <select
+              value={String(sprintId ?? data?.sprint.id ?? "")}
+              onChange={(e) => { setState("loading"); setSprintId(Number(e.target.value)); }}
+              className={selectCls}
+              aria-label="Escolher a sprint do Burndown"
+            >
+              {sprintGroups.map((g) => (
+                <optgroup key={g.label} label={g.label}>
+                  {g.options.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}{o.state === "active" ? " · vigente" : ""} ({fmtDate(o.startDate)} – {fmtDate(o.endDate)})
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
         )}
         {canFilterPeople && (
           <label className="flex items-center gap-1.5 text-[11px] font-semibold t-secondary">
@@ -157,16 +130,16 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
             <select
               value={person ?? ""}
               onChange={(e) => { setState("loading"); setPerson(e.target.value === "" ? null : e.target.value); }}
-              className="theme-input max-w-[190px] rounded-md py-0.5 text-[11px]"
+              className={selectCls}
               aria-label="Filtrar o Burndown por colaborador"
             >
               <option value="">Time todo</option>
-              {people.map((p) => (
+              {(data?.people ?? []).map((p) => (
                 <option key={p.accountId || "none"} value={p.accountId || "none"}>{p.name}</option>
               ))}
-              {/* Pessoa escolhida que saiu das sprints continua selecionável até trocar */}
-              {person !== null && selectedPerson && !people.some((p) => (p.accountId || "none") === person) && (
-                <option value={person}>{selectedPerson.name}</option>
+              {/* Pessoa escolhida que não tem itens nesta sprint continua selecionável até trocar */}
+              {person !== null && data?.person && !(data.people ?? []).some((p) => (p.accountId || "none") === person) && (
+                <option value={person}>{data.person.name}</option>
               )}
             </select>
           </label>
@@ -198,7 +171,7 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
       </div>
     </div>
   );
-  if (state !== "ok" || results.length === 0) {
+  if (state !== "ok" || !data) {
     return (
       <div className={wrap}>
         {header}
@@ -217,18 +190,14 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
   }
 
   // Unidade: cards (inteiros) ou horas (até 1 casa)
-  const isHours = results[0].unit === "hours";
+  const isHours = data.unit === "hours";
   const fmtV = (v: number) => (isHours ? `${Number.isInteger(v) ? v : v.toFixed(1).replace(".", ",")}h` : String(v));
   const unitWord = (v: number) => (isHours ? "" : v === 1 ? " card" : " cards");
 
   return (
     <div className={wrap}>
       {header}
-      {single ? (
-        <SingleSprint data={single} t={t} fmtV={fmtV} unitWord={unitWord} isHours={isHours} />
-      ) : (
-        <ComparedSprints results={results} t={t} fmtV={fmtV} unitWord={unitWord} isHours={isHours} />
-      )}
+      <SingleSprint data={data} t={t} fmtV={fmtV} unitWord={unitWord} isHours={isHours} />
     </div>
   );
 }
@@ -382,113 +351,6 @@ function SingleSprint({ data, t, fmtV, unitWord, isHours }: ViewProps & { data: 
       <p className="mt-1 text-[11px] t-muted leading-relaxed">
         {reading} Linha ideal em dias corridos;{" "}
         {closed ? `sprint encerrada em ${fmtDate(data.sprint.endDate)}.` : `atualizado às ${fmtDateTime(data.asOf).slice(-5)}.`}
-      </p>
-    </>
-  );
-}
-
-/**
- * Várias sprints sobrepostas no eixo "dia da sprint" (dias corridos desde o início de cada uma), para comparar o
- * ritmo. Linha ideal só da sprint mais recente marcada.
- */
-function ComparedSprints({ results, t, fmtV, unitWord, isHours }: ViewProps & { results: SprintBurndownResult[] }) {
-  const colors = [t.title, t.series[1], t.series[2], t.series[3], t.series[4]];
-  const latest = results[0];
-  // Pontos de todas as sprints num eixo só: r{i} = restante da sprint i; ideal = da mais recente
-  const byX = new Map<number, Record<string, number>>();
-  const point = (x: number) => {
-    let p = byX.get(x);
-    if (!p) { p = { x }; byX.set(x, p); }
-    return p;
-  };
-  results.forEach((r, i) => {
-    for (const row of r.rows) {
-      if (row.remaining !== null) point(row.x)[`r${i}`] = row.remaining;
-      if (i === 0) point(row.x).ideal = row.ideal;
-    }
-  });
-  const data = [...byX.values()].sort((a, b) => a.x - b.x);
-  const maxX = Math.max(...results.map((r) => r.totalDays), 1);
-  const maxY = Math.max(...results.map((r) => r.committed + r.added), ...data.flatMap((d) => Object.entries(d).filter(([k]) => k.startsWith("r")).map(([, v]) => v)), 1);
-  const step = maxX > 16 ? 3 : 2;
-  const ticks = Array.from({ length: Math.floor(maxX / step) + 1 }, (_, k) => k * step);
-  const dayLabel = (x: number) => `Dia ${Math.floor(x) + 1}`;
-
-  return (
-    <>
-      {/* Uma linha por sprint: cor, situação e totais */}
-      <div className="mb-2 space-y-1">
-        {results.map((r, i) => {
-          const closed = r.sprintState === "closed";
-          return (
-            <div key={r.sprint.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] t-muted">
-              <span className="flex items-center gap-1.5 font-semibold" style={{ color: "var(--ds-color-content-title)" }}>
-                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: colors[i % colors.length] }} aria-hidden="true" />
-                {r.sprint.name}
-                <span className="font-normal t-muted">{closed ? `· encerrada em ${fmtDate(r.sprint.endDate)}` : "· vigente"}</span>
-              </span>
-              <span>Comprometido <strong style={{ color: "var(--ds-color-content-title)" }}>{fmtV(r.committed)}</strong></span>
-              {r.added > 0 && <span>Adicionados <strong style={{ color: "var(--ds-color-content-title)" }}>+{fmtV(r.added)}</strong></span>}
-              <span>Concluídos <strong style={{ color: "var(--ds-color-content-title)" }}>{fmtV(r.completed)}</strong></span>
-              <span>{closed ? "Sem concluir" : "Restam"} <strong style={{ color: "var(--ds-color-content-title)" }}>{fmtV(r.remaining)}</strong></span>
-            </div>
-          );
-        })}
-      </div>
-      <div style={{ position: "relative", width: "100%", flex: "1 1 auto", minHeight: 230, maxHeight: 400 }}>
-        <div style={{ position: "absolute", inset: 0 }}>
-          <ResponsiveContainer>
-            <ComposedChart data={data} margin={{ top: 16, right: 12, left: -6, bottom: 0 }}>
-              <defs>
-                <linearGradient id="bd-ideal-cmp" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={t.series[0]} stopOpacity={0.32} />
-                  <stop offset="100%" stopColor={t.series[0]} stopOpacity={0.03} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid vertical stroke={t.grid} strokeOpacity={0.55} />
-              <XAxis type="number" dataKey="x" domain={[0, maxX]} ticks={ticks} interval={0} tickFormatter={dayLabel} tick={{ fill: t.muted, fontSize: 10 }} axisLine={false} tickLine={false} />
-              <YAxis domain={[0, Math.ceil(maxY * 1.1)]} allowDecimals={false} tickFormatter={(v) => (isHours ? `${v}h` : String(v))} tick={{ fill: t.muted, fontSize: 10 }} axisLine={false} tickLine={false} width={isHours ? 46 : 34} />
-              <Tooltip
-                cursor={{ stroke: t.muted, strokeDasharray: "3 3" }}
-                content={({ active, payload, label }) => {
-                  if (!active || !payload || payload.length === 0) return null;
-                  const x = Number(label);
-                  return (
-                    <div style={{ background: t.surface, border: `1px solid ${t.grid}`, borderRadius: 12, padding: "8px 12px", fontSize: 12, color: t.title }}>
-                      <div style={{ fontWeight: 600, marginBottom: 4 }}>{dayLabel(x)} da sprint</div>
-                      {results.map((r, i) => {
-                        const v = payload.find((p) => p.dataKey === `r${i}`)?.value as number | undefined;
-                        return v === undefined ? null : (
-                          <div key={r.sprint.id} className="flex items-center gap-1.5">
-                            <span className="inline-block h-2 w-2 rounded-full" style={{ background: colors[i % colors.length] }} />
-                            {r.sprint.name}: <strong>{fmtV(v)}</strong>{unitWord(v)}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                }}
-              />
-              <Area isAnimationActive={false} type="linear" dataKey="ideal" stroke="none" fill="url(#bd-ideal-cmp)" connectNulls activeDot={false} />
-              {results.map((r, i) => (
-                <Line
-                  key={r.sprint.id}
-                  isAnimationActive={false}
-                  type="monotone"
-                  dataKey={`r${i}`}
-                  stroke={colors[i % colors.length]}
-                  strokeWidth={i === 0 ? 2.5 : 2}
-                  connectNulls
-                  dot={false}
-                  activeDot={{ r: 4 }}
-                />
-              ))}
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-      <p className="mt-1 text-[11px] t-muted leading-relaxed">
-        Eixo em dias corridos desde o início de cada sprint. Linha ideal: {latest.sprint.name}.
       </p>
     </>
   );

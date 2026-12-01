@@ -140,7 +140,9 @@ export function calculateSprintBurndown(
     const d = doneAt(i);
     return d !== null && windowStartMs !== undefined && d <= startMs ? startMs + 1 : d;
   };
-  const nowMs = Math.min(Math.max(now.getTime(), startMs), endMs + DAY_MS * 365);
+  // Mínimo = logo após o início: sprint iniciada no Jira com data de início no futuro já mostra como concluído o que
+  // foi entregue entre o fechamento da anterior e o início (mesma conta da Vazão da sprint vigente)
+  const nowMs = Math.min(Math.max(now.getTime(), startMs + 1), endMs + DAY_MS * 365);
   const totalDays = Math.max((endMs - startMs) / DAY_MS, 1);
 
   // Soma de pesos: 1 por card, ou horas estimadas por subtask (arredondado em 0,1)

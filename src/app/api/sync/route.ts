@@ -25,6 +25,7 @@ import {
   type RawR2Data,
 } from "@/services/s3-raw-storage";
 import { saveSyncMeta } from "@/services/s3-storage";
+import { fetchSprintCompletedIssues } from "@/services/s3-sync-on-demand";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -125,20 +126,9 @@ async function syncSprintPeriod(squad: SquadConfig, sprint: SprintData): Promise
   // Usar completeDate como fim real do período
   const effectiveEndDate = sprint.completeDate || sprint.endDate;
 
-  // Issues concluídas com changelogs
-  let completedIssues = await fetchCompletedIssuesWithChangelogs(
-    squad.project, sprint.id, sprint.startDate, effectiveEndDate
-  );
-
-  // Design extras (por período, sem filtro de sprint)
-  const designItems = await fetchCompletedIssuesWithChangelogs(
-    squad.project, null, sprint.startDate, effectiveEndDate
-  );
-  const existingKeys = new Set(completedIssues.map((i) => i.key));
-  const designExtras = designItems.filter(
-    (i) => i.issueType === "Design" && !existingKeys.has(i.key)
-  );
-  completedIssues = [...completedIssues, ...designExtras];
+  // Issues concluídas com changelogs: regra pela data de início da sprint (src/metrics/sprint-scope.ts).
+  // Sprints anteriores a 01/12/2026 seguem a regra da época, então regravar não muda o histórico.
+  const completedIssues = await fetchSprintCompletedIssues(squad, sprint);
 
   // Issues transbordadas
   const spilledIssues = await fetchSpilledIssues(

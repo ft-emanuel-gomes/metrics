@@ -14,11 +14,15 @@ import {
   fetchWipIssues,
   fetchR2Epics,
   fetchR2Features,
+  fetchSprintScopedCompleted,
+  type JiraIssueWithChangelog,
 } from "@/services/jira-search";
 import { fetchChangelogsBatch, fetchFlaggedSinceBatch } from "@/services/jira-changelog";
 import { fetchProjectVersions, findActiveRelease } from "@/services/jira-versions";
 import { buildReleaseCalendarFields } from "@/services/release-calendar-sync";
-import { getLatestSprints } from "@/services/jira-sprints";
+import { getLatestSprints, type SprintData } from "@/services/jira-sprints";
+import { resolveWindowStartMs } from "@/services/live-sprint-metrics";
+import { usesSprintScopedRule } from "@/metrics/sprint-scope";
 import {
   saveRawPeriod,
   saveRawWip,
@@ -29,6 +33,26 @@ import {
   type RawWipData,
   type RawR2Data,
 } from "./s3-raw-storage";
+
+/**
+ * Cards concluídos de uma sprint encerrada (base de Vazão, Cycle Time e Eficiência), pela regra da sprint:
+ * - iniciada a partir de 01/12/2026: regra full, só os cards da sprint concluídos na janela dela
+ *   (fechamento da anterior até o encerramento), mesma base dos Concluídos do Burndown;
+ * - iniciada antes: regra da época (concluídos no período + Design do período), para não mudar o histórico.
+ */
+export async function fetchSprintCompletedIssues(squad: SquadConfig, sprint: SprintData): Promise<JiraIssueWithChangelog[]> {
+  const effectiveEndDate = sprint.completeDate || sprint.endDate;
+  if (usesSprintScopedRule(sprint.startDate)) {
+    const windowStartMs = await resolveWindowStartMs(squad.boardId, sprint);
+    return fetchSprintScopedCompleted(squad.project, sprint.id, windowStartMs, new Date(effectiveEndDate).getTime(), true);
+  }
+  const completedIssues = await fetchCompletedIssuesWithChangelogs(squad.project, sprint.id, sprint.startDate, effectiveEndDate);
+  // Design extras (por período)
+  const designItems = await fetchCompletedIssuesWithChangelogs(squad.project, null, sprint.startDate, effectiveEndDate);
+  const existingKeys = new Set(completedIssues.map((i) => i.key));
+  const designExtras = designItems.filter((i) => i.issueType === "Design" && !existingKeys.has(i.key));
+  return [...completedIssues, ...designExtras];
+}
 
 /**
  * Busca dados de uma sprint específica no Jira e salva no S3.
@@ -49,20 +73,8 @@ export async function fetchAndSaveSprintPeriod(
   // Usar completeDate como fim real do período
   const effectiveEndDate = sprint.completeDate || sprint.endDate;
 
-  // Issues concluídas com changelogs
-  let completedIssues = await fetchCompletedIssuesWithChangelogs(
-    squad.project, sprint.id, sprint.startDate, effectiveEndDate
-  );
-
-  // Design extras (por período)
-  const designItems = await fetchCompletedIssuesWithChangelogs(
-    squad.project, null, sprint.startDate, effectiveEndDate
-  );
-  const existingKeys = new Set(completedIssues.map((i) => i.key));
-  const designExtras = designItems.filter(
-    (i) => i.issueType === "Design" && !existingKeys.has(i.key)
-  );
-  completedIssues = [...completedIssues, ...designExtras];
+  // Issues concluídas com changelogs (regra pela data de início da sprint)
+  const completedIssues = await fetchSprintCompletedIssues(squad, sprint);
 
   // Spillover
   const spilledIssues = await fetchSpilledIssues(
