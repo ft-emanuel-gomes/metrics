@@ -6,7 +6,7 @@ import { NoClosedSprintsError } from "@/adapters/sprint-adapter";
 import { fetchClosedSprints } from "@/services/jira-sprints";
 import { loadRawMeta, loadRawPeriod, type RawPeriodData } from "@/services/s3-raw-storage";
 import { buildDashboardFromRaw } from "@/services/metrics-from-raw";
-import { fetchAndSaveSprintPeriod, fetchAndSaveMonthPeriod, ensureWipAndR2, ensureCanceledSubtasks } from "@/services/s3-sync-on-demand";
+import { fetchAndSaveSprintPeriod, fetchAndSaveMonthPeriod, ensureWipAndR2, ensureCanceledSubtasks, ensureCompletedRule } from "@/services/s3-sync-on-demand";
 import { resolveCapacitiesForPeriods } from "@/services/capacity-resolver";
 import { getSquadDefaultHours } from "@/services/squad-team";
 
@@ -89,7 +89,8 @@ export async function loadDashboardData(squad: SquadConfig, options: DashboardDa
       periodIds.map(async (id, idx) => {
         const existing = await loadRawPeriod(slug, id).catch(() => null);
         // Períodos antigos: completa as subtasks canceladas (Ocupação)
-        if (existing) return ensureCanceledSubtasks(squad, id, existing);
+        // Períodos antigos: concluídos pela regra atual (cada card numa sprint só) e subtasks canceladas (Ocupação)
+        if (existing) return ensureCanceledSubtasks(squad, id, await ensureCompletedRule(squad, id, existing));
         if (sprintIdsToFetch[idx]) return fetchAndSaveSprintPeriod(squad, sprintIdsToFetch[idx]);
         if (monthsToFetch[idx]) return fetchAndSaveMonthPeriod(squad, monthsToFetch[idx]);
         return null;

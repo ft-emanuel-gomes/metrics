@@ -267,7 +267,8 @@ export async function fetchSprintBurndown(
   }
 
   const startMs = new Date(sprint.startDate).getTime();
-  const winMs = Math.min(windowStartMs, startMs);
+  // Mesma janela da Vazão (pode passar do início, ver windowStartFromCloses)
+  const winMs = windowStartMs;
   const isPrior = (d: number | null) => d !== null && d < winMs;
   const idOf = (key: string) => assigneeOf.get(key)?.accountId ?? UNASSIGNED_ID;
   const typedCards = issueTypeFilter ? standard.filter((i) => issueTypeFilter(i.issueType)) : standard;

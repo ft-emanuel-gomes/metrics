@@ -48,7 +48,7 @@ const check = (ok: boolean, msg: string) => { if (!ok) fail++; console.log(`${ok
       const cb = (await call(`/api/burndown/${s.slug}?${q({ issueType: TYPES, sprint: String(c.id) })}`)).burndown;
       const hist = metrics.periodMetrics?.find((m: { period: { id: number } }) => m.period.id === c.id)?.throughput.total;
       check(cb && full.length === cb.completed && !usesSprintScopedRule(c.startDate),
-        `${c.name}: regra full ${full.length} = Burndown ${cb?.completed} | histórico (regra da época, inalterado): Vazão ${hist}`);
+        `${c.name}: regra full ${full.length} = Burndown ${cb?.completed} | histórico (regra da época corrigida, cada card numa sprint só): Vazão ${hist}`);
     }
   }
   console.log(fail ? `\nFALHOU: ${fail}` : "\nTUDO OK");

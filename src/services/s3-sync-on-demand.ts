@@ -22,7 +22,8 @@ import { fetchProjectVersions, findActiveRelease } from "@/services/jira-version
 import { buildReleaseCalendarFields } from "@/services/release-calendar-sync";
 import { getLatestSprints, type SprintData } from "@/services/jira-sprints";
 import { resolveWindowStartMs } from "@/services/live-sprint-metrics";
-import { usesSprintScopedRule } from "@/metrics/sprint-scope";
+import { correctHistoricalCompleted, usesSprintScopedRule } from "@/metrics/sprint-scope";
+import { COMPLETED_RULE } from "./s3-raw-storage";
 import {
   saveRawPeriod,
   saveRawWip,
@@ -42,16 +43,47 @@ import {
  */
 export async function fetchSprintCompletedIssues(squad: SquadConfig, sprint: SprintData): Promise<JiraIssueWithChangelog[]> {
   const effectiveEndDate = sprint.completeDate || sprint.endDate;
-  if (usesSprintScopedRule(sprint.startDate)) {
-    const windowStartMs = await resolveWindowStartMs(squad.boardId, sprint);
-    return fetchSprintScopedCompleted(squad.project, sprint.id, windowStartMs, new Date(effectiveEndDate).getTime(), true);
-  }
+  const endMs = new Date(effectiveEndDate).getTime();
+  const windowStartMs = await resolveWindowStartMs(squad.boardId, sprint);
+  const inSprint = await fetchSprintScopedCompleted(squad.project, sprint.id, windowStartMs, endMs, true);
+  if (usesSprintScopedRule(sprint.startDate)) return inSprint;
+  // Histórico: base da época corrigida (cada card só na sprint da última conclusão; ver correctHistoricalCompleted)
+  return correctHistoricalCompleted(await fetchLegacySprintCompleted(squad, sprint), inSprint, windowStartMs, endMs);
+}
+
+/** Base da época (sprints anteriores a 01/12/2026): concluídos no período (dias) + Design do período. */
+async function fetchLegacySprintCompleted(squad: SquadConfig, sprint: SprintData): Promise<JiraIssueWithChangelog[]> {
+  const effectiveEndDate = sprint.completeDate || sprint.endDate;
   const completedIssues = await fetchCompletedIssuesWithChangelogs(squad.project, sprint.id, sprint.startDate, effectiveEndDate);
   // Design extras (por período)
   const designItems = await fetchCompletedIssuesWithChangelogs(squad.project, null, sprint.startDate, effectiveEndDate);
   const existingKeys = new Set(completedIssues.map((i) => i.key));
   const designExtras = designItems.filter((i) => i.issueType === "Design" && !existingKeys.has(i.key));
   return [...completedIssues, ...designExtras];
+}
+
+/**
+ * Períodos de sprint gravados com a regra anterior (sem a correção de duplicatas e da janela da sprint):
+ * refaz só os cards concluídos no Jira, uma vez, e grava de volta com a marca da regra.
+ * Em caso de falha, devolve o período como está e tenta de novo na próxima leitura.
+ */
+export async function ensureCompletedRule(squad: SquadConfig, periodKey: string, raw: RawPeriodData): Promise<RawPeriodData> {
+  if (raw.period.type !== "sprint" || !raw.period.id || raw.completedRule === COMPLETED_RULE) return raw;
+  try {
+    const sprint: SprintData = {
+      id: raw.period.id,
+      name: raw.period.label,
+      state: "closed",
+      startDate: raw.period.startDate,
+      endDate: raw.period.endDate,
+      completeDate: raw.period.endDate,
+    };
+    const updated: RawPeriodData = { ...raw, completedIssues: await fetchSprintCompletedIssues(squad, sprint), completedRule: COMPLETED_RULE };
+    await saveRawPeriod(squad.slug, periodKey, updated).catch(() => undefined);
+    return updated;
+  } catch {
+    return raw;
+  }
 }
 
 /**
@@ -109,6 +141,7 @@ export async function fetchAndSaveSprintPeriod(
     spilledIssues,
     bugs,
     subBugs,
+    completedRule: COMPLETED_RULE,
   };
 
   // Salvar no S3 para próxima vez

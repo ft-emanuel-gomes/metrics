@@ -43,7 +43,14 @@ export interface RawPeriodData {
   /** Bugs e Sub-bugs concluídos (para Qualidade) */
   bugs: JiraIssue[];
   subBugs: JiraIssue[];
+  /**
+   * Regra com que `completedIssues` foi montado. Ausente = regra anterior (refeito na leitura, ver ensureCompletedRule).
+   */
+  completedRule?: string;
 }
+
+/** Regra atual dos concluídos da sprint: janela da sprint (sem limite de horas) e cada card numa sprint só. */
+export const COMPLETED_RULE = "sprint-window-v1";
 
 /** WIP Aging raw — issues atualmente no fluxo com changelogs */
 export interface RawWipData {

@@ -5,7 +5,7 @@ import { DataNotAvailableError } from "@/adapters/sprint-adapter-db";
 import { NoClosedSprintsError } from "@/adapters/sprint-adapter";
 import { loadRawMeta, loadRawPeriod } from "@/services/s3-raw-storage";
 import { buildDashboardFromRaw } from "@/services/metrics-from-raw";
-import { fetchAndSaveSprintPeriod, fetchAndSaveMonthPeriod, ensureWipAndR2, ensureCanceledSubtasks } from "@/services/s3-sync-on-demand";
+import { fetchAndSaveSprintPeriod, fetchAndSaveMonthPeriod, ensureWipAndR2, ensureCanceledSubtasks, ensureCompletedRule } from "@/services/s3-sync-on-demand";
 import { resolveCapacitiesForPeriods } from "@/services/capacity-resolver";
 import { getSquadDefaultHours } from "@/services/squad-team";
 
@@ -93,7 +93,7 @@ export async function GET(
         periodIds.map(async (id, idx) => {
           const existing = await loadRawPeriod(slug, id).catch(() => null);
           // Períodos antigos: completa as subtasks canceladas (Ocupação)
-          if (existing) return ensureCanceledSubtasks(squad, id, existing);
+          if (existing) return ensureCanceledSubtasks(squad, id, await ensureCompletedRule(squad, id, existing));
 
           // Não existe no S3 — buscar do Jira e salvar
           if (sprintIdsToFetch[idx]) {

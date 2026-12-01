@@ -128,7 +128,8 @@ export function calculateSprintBurndown(
   const endMs = new Date(sprint.endDate).getTime();
 
   // Trabalho já concluído antes da janela da sprint: fica fora (é da sprint anterior)
-  const windowStartMs = options.windowStartMs === undefined ? undefined : Math.min(options.windowStartMs, startMs);
+  // Pode passar do início quando a anterior foi fechada depois de esta iniciar: o concluído até lá é da anterior
+  const windowStartMs = options.windowStartMs;
   const all = issues;
   const isPrior = (i: BurndownIssue) => {
     const d = doneAt(i);

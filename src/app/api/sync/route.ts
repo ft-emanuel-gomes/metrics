@@ -26,6 +26,7 @@ import {
 } from "@/services/s3-raw-storage";
 import { saveSyncMeta } from "@/services/s3-storage";
 import { fetchSprintCompletedIssues } from "@/services/s3-sync-on-demand";
+import { COMPLETED_RULE } from "@/services/s3-raw-storage";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -162,6 +163,7 @@ async function syncSprintPeriod(squad: SquadConfig, sprint: SprintData): Promise
     spilledIssues,
     bugs,
     subBugs,
+    completedRule: COMPLETED_RULE,
   };
 
   await saveRawPeriod(squad.slug, `sprint-${sprint.id}`, rawPeriod);

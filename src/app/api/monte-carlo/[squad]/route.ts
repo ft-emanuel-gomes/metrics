@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSquadBySlug } from "@/config/squads";
 import { runMonteCarloSimulation, buildDailyThroughput } from "@/metrics/monte-carlo";
 import { loadRawPeriod } from "@/services/s3-raw-storage";
-import { fetchAndSaveSprintPeriod } from "@/services/s3-sync-on-demand";
+import { ensureCompletedRule, fetchAndSaveSprintPeriod } from "@/services/s3-sync-on-demand";
 import type { RawPeriodData } from "@/services/s3-raw-storage";
 
 export const dynamic = "force-dynamic";
@@ -56,6 +56,9 @@ export async function GET(
       let period = await loadRawPeriod(slug, `sprint-${sprintId}`).catch(() => null);
       if (!period) {
         period = await fetchAndSaveSprintPeriod(squad, sprintId);
+      } else {
+        // Mesma base da Vazão do dashboard (cada card numa sprint só)
+        period = await ensureCompletedRule(squad, `sprint-${sprintId}`, period);
       }
       if (period) periodsRaw.push(period);
     }

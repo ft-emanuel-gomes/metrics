@@ -4,7 +4,7 @@ import { fetchActiveSprint, fetchAllSprints, type SprintData } from "./jira-spri
 import { getSprintNamer } from "./sprint-display";
 import { fetchChangelog, type StatusTransition } from "./jira-changelog";
 import { fetchSprintScopedCompleted, type JiraIssueWithChangelog } from "./jira-search";
-import { usesSprintScopedRule } from "@/metrics/sprint-scope";
+import { usesSprintScopedRule, windowStartFromCloses } from "@/metrics/sprint-scope";
 import { calculateCycleTimeP85 } from "@/metrics/cycle-time";
 import { calculateThroughput, type ThroughputPeriodResult } from "@/metrics/throughput";
 import { calculatePeriodFlowEfficiency } from "@/metrics/flow-efficiency";
@@ -41,29 +41,19 @@ function lastDoneAt(transitions: StatusTransition[]): number | null {
   return null;
 }
 
-/** Limite do intervalo entre o fim da sprint anterior e o início da atual (cobre um fim de semana). */
-const MAX_GAP_BEFORE_START_MS = 72 * 3_600_000;
-
 /**
- * Início da janela de apuração da sprint vigente.
+ * Início da janela de apuração de uma sprint (vigente ou encerrada).
  *
- * Regra de negócio: o time costuma concluir cards depois de fechar a sprint anterior e antes de
- * clicar em "Iniciar sprint" na nova (ex.: concluído 12:05, sprint anterior fechada 12:02, nova
- * iniciada 12:08). Usar só o startDate descartaria esses cards: não entrariam em nenhuma sprint.
- * Por isso a janela começa no fechamento (completeDate) da sprint anterior, limitado a 72h antes
- * do início para não varrer períodos sem sprint (ex.: squad parada por semanas).
+ * Regra de negócio: card concluído entre o fechamento de uma sprint e a abertura da seguinte não conta
+ * na sprint fechada; passa a contar na que abre (ex.: concluído 12:05, sprint anterior fechada 12:02,
+ * nova iniciada 12:08). Por isso a janela começa no fechamento (completeDate) da sprint anterior da
+ * squad, qualquer que seja o intervalo entre elas (sem limite de horas). Sem sprint anterior: o início.
  */
 export async function resolveWindowStartMs(boardId: number, active: SprintData): Promise<number> {
   const startMs = new Date(active.startDate).getTime();
   try {
     const all = await fetchAllSprints(boardId, { fresh: true });
-    const previousCloseMs = all
-      .filter((s) => s.state === "closed" && s.id !== active.id && s.completeDate)
-      .map((s) => new Date(s.completeDate as string).getTime())
-      .filter((ms) => Number.isFinite(ms) && ms <= startMs)
-      .sort((a, b) => b - a)[0];
-    if (previousCloseMs === undefined) return startMs;
-    return Math.max(previousCloseMs, startMs - MAX_GAP_BEFORE_START_MS);
+    return windowStartFromCloses(startMs, all.filter((s) => s.state === "closed" && s.id !== active.id));
   } catch {
     // Sem a lista de sprints: mantém o comportamento anterior (início da sprint)
     return startMs;
