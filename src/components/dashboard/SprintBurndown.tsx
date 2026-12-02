@@ -131,7 +131,13 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
             Colaborador
             <select
               value={person ?? ""}
-              onChange={(e) => { setState("loading"); setPerson(e.target.value === "" ? null : e.target.value); }}
+              onChange={(e) => {
+                const next = e.target.value === "" ? null : e.target.value;
+                setState("loading");
+                setPerson(next);
+                // Colaborador = sempre em horas; "Time todo" volta para cards
+                setHoursMode(next !== null);
+              }}
               className={selectCls}
               aria-label="Filtrar o Burndown por colaborador"
             >
@@ -146,14 +152,17 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
             </select>
           </label>
         )}
-        {/* Chave: desligada = quantidade de cards; ligada = horas alocadas (mesma base do Resumo executivo) */}
+        {/* Chave: desligada = quantidade de cards; ligada = horas alocadas (mesma base do Resumo executivo).
+            Com colaborador selecionado fica travada em horas (cards só no time todo). */}
         <button
           type="button"
           role="switch"
           aria-checked={hoursMode}
-          onClick={() => { setState("loading"); setHoursMode((v) => !v); }}
-          className="flex items-center gap-2 text-[11px] font-semibold"
-          style={{ color: hoursMode ? "var(--ds-color-content-title)" : "var(--ds-color-content-caption)" }}
+          disabled={person !== null}
+          title={person !== null ? "Com um colaborador selecionado, o Burndown é sempre em horas. Para ver em cards, escolha \"Time todo\"." : undefined}
+          onClick={() => { if (person !== null) return; setState("loading"); setHoursMode((v) => !v); }}
+          className="flex items-center gap-2 text-[11px] font-semibold disabled:cursor-not-allowed"
+          style={{ color: hoursMode ? "var(--ds-color-content-title)" : "var(--ds-color-content-caption)", opacity: person !== null ? 0.6 : 1 }}
         >
           <span
             className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"

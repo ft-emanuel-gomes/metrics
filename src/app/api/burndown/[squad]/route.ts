@@ -34,8 +34,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const sp = request.nextUrl.searchParams;
   const issueTypes = sp.get("issueType")?.split(",").filter(Boolean);
-  const mode = sp.get("mode") === "hours" ? "hours" : "cards";
   const personParam = sp.get("person")?.trim();
+  // Com colaborador selecionado o Burndown é sempre em horas (regra de negócio); cards só no time todo
+  const mode = personParam || sp.get("mode") === "hours" ? "hours" : "cards";
   const canFilterPeople = await canFilterBurndownByPerson(session, squad);
   if (personParam && !canFilterPeople) {
     return NextResponse.json(
