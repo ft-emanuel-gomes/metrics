@@ -6,14 +6,23 @@ export const dynamic = "force-dynamic";
 
 /**
  * POST /api/auth/logout
- * Encerra a sessão: apaga os cookies auth-token e device-token (httpOnly: o JavaScript da página
- * não consegue apagá-los) e o registro do aparelho no S3. O próximo login passa pela Atlassian.
+ * Encerra a sessão apagando o cookie auth-token (httpOnly: o JavaScript da página não consegue apagá-lo).
+ *
+ * - Padrão ("Sair"): mantém o aparelho. O próximo "Entrar" com o mesmo e-mail volta sem passar pela Atlassian.
+ * - Body { forget: true } ("Esquecer este aparelho"): apaga também o cookie device-token e o registro no S3;
+ *   o próximo login passa pela Atlassian. Para computador compartilhado.
  */
 export async function POST(request: NextRequest) {
-  await deleteDeviceSession(request.cookies.get(DEVICE_COOKIE)?.value).catch((e) => {
-    console.error("[Auth] Falha ao apagar o aparelho no logout:", e);
-  });
+  const body = await request.json().catch(() => ({}));
+  const forget = body?.forget === true;
+
+  if (forget) {
+    await deleteDeviceSession(request.cookies.get(DEVICE_COOKIE)?.value).catch((e) => {
+      console.error("[Auth] Falha ao apagar o aparelho:", e);
+    });
+  }
+
   const response = NextResponse.json({ success: true });
-  clearAuthCookies(response);
+  clearAuthCookies(response, { device: forget });
   return response;
 }
