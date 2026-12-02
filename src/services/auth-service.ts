@@ -15,7 +15,7 @@
 
 import jwt from "jsonwebtoken";
 import { getJiraClient } from "./jira-client";
-import { SQUADS_CONFIG } from "@/config/squads";
+import { getEffectivePermissions } from "./permissions-service";
 
 // --- Credential Validation ---
 
@@ -89,16 +89,9 @@ export async function validateUserByEmail(email: string): Promise<AuthUser | nul
 
   if (!user) return null;
 
-  // Verificar se é admin (membro de jira-admins-montebravo)
-  const isAdmin = await checkIsAdmin(user.accountId);
-
-  // Buscar projetos permitidos (verifica roles + expande grupos)
-  const allowedProjects = isAdmin
-    ? getAllProjectKeys()
-    : await fetchUserProjectPermissions(user.accountId);
-
-  // Mapear projetos para slugs de squads
-  const allowedSquads = mapProjectsToSquads(allowedProjects, isAdmin);
+  // Admin (grupo jira-admins-montebravo) e projetos com role de acesso.
+  // Consultado no Jira só aqui (login e renovação da sessão); depois vale o que está no JWT.
+  const { isAdmin, allowedProjects, allowedSquads } = await getEffectivePermissions(user.accountId, { isAdmin: false, allowedProjects: [] });
 
   return {
     accountId: user.accountId,
@@ -140,104 +133,4 @@ export function verifyToken(token: string): JwtPayload | null {
   } catch {
     return null;
   }
-}
-
-// --- Helpers ---
-
-/**
- * Verifica se o usuário é membro do grupo jira-admins-montebravo.
- */
-async function checkIsAdmin(accountId: string): Promise<boolean> {
-  const client = getJiraClient();
-
-  try {
-    const response = await client.get<{ values: { accountId: string }[]; isLast?: boolean }>(
-      "/rest/api/3/group/member",
-      { groupname: "jira-admins-montebravo", includeInactiveUsers: "false", maxResults: "200" }
-    );
-
-    return response.values.some((m) => m.accountId === accountId);
-  } catch {
-    // Grupo pode não existir ou sem permissão para listar
-    return false;
-  }
-}
-
-/**
- * Busca os projetos em que o usuário tem role de Administrators ou Developers.
- * Verifica tanto membros diretos quanto membros via grupo.
- */
-async function fetchUserProjectPermissions(accountId: string): Promise<string[]> {
-  const client = getJiraClient();
-  const projectKeys = getAllProjectKeys();
-  const allowedProjects: string[] = [];
-
-  // Roles relevantes: Administrators (10002) e Developers (10113)
-  const roleIds = [10002, 10113];
-
-  for (const projectKey of projectKeys) {
-    let hasAccess = false;
-
-    for (const roleId of roleIds) {
-      if (hasAccess) break;
-
-      try {
-        const response = await client.get<{ actors: { actorUser?: { accountId: string }; actorGroup?: { name: string }; type: string }[] }>(
-          `/rest/api/3/project/${projectKey}/role/${roleId}`
-        );
-
-        // Verificar se o usuário está diretamente na role
-        if (response.actors.some((a) => a.actorUser?.accountId === accountId)) {
-          hasAccess = true;
-          break;
-        }
-
-        // Verificar via grupos: expandir cada grupo e checar se o usuário é membro
-        const groupActors = response.actors.filter((a) => a.type === "atlassian-group-role-actor" && a.actorGroup?.name);
-        for (const actor of groupActors) {
-          if (hasAccess) break;
-          try {
-            const groupMembers = await client.get<{ values: { accountId: string }[]; isLast?: boolean }>(
-              "/rest/api/3/group/member",
-              { groupname: actor.actorGroup!.name, includeInactiveUsers: "false", maxResults: "200" }
-            );
-            if (groupMembers.values.some((m) => m.accountId === accountId)) {
-              hasAccess = true;
-            }
-          } catch {
-            // Grupo não acessível — ignorar
-          }
-        }
-      } catch {
-        // Projeto ou role não existe — ignorar
-      }
-    }
-
-    if (hasAccess) {
-      allowedProjects.push(projectKey);
-    }
-  }
-
-  return allowedProjects;
-}
-
-/**
- * Retorna todos os project keys das squads configuradas.
- */
-function getAllProjectKeys(): string[] {
-  return [...new Set(Object.values(SQUADS_CONFIG).map((s) => s.project))];
-}
-
-/**
- * Mapeia project keys para slugs de squad.
- * Um admin tem acesso a todas as squads.
- */
-function mapProjectsToSquads(allowedProjects: string[], isAdmin: boolean): string[] {
-  if (isAdmin) {
-    return Object.values(SQUADS_CONFIG).map((s) => s.slug);
-  }
-
-  return Object.values(SQUADS_CONFIG)
-    .filter((squad) => allowedProjects.includes(squad.project))
-    .map((squad) => squad.slug);
 }
