@@ -116,6 +116,30 @@ export function countSizes(cards: SizedCard[]): TShirtCounts {
   return out;
 }
 
+export type SizeReading = "dentro" | "acima" | "quebrar";
+
+export interface SizeComparisonRow {
+  size: TShirtSize;
+  /** Média das últimas sprints concluídas (arredondada) */
+  average: number;
+  /** Cards desse tamanho no compromisso (backlog da próxima sprint) */
+  next: number;
+  reading: SizeReading;
+}
+
+/**
+ * Histórico × compromisso (Backlog estimado), por tamanho:
+ * - GG no compromisso = "Quebrar antes", independente do histórico (ideal quebrar antes de entrar na sprint);
+ * - P, M e G acima da média das últimas sprints = "Acima do histórico"; até a média = "Dentro do histórico".
+ * Sinaliza antes de o time se comprometer com algo muito fora do que costuma entregar.
+ */
+export function compareWithHistory(average: Record<TShirtSize, number>, next: TShirtCounts): SizeComparisonRow[] {
+  return TSHIRT_SIZES.map((size) => {
+    const reading: SizeReading = size === "GG" ? (next.GG > 0 ? "quebrar" : "dentro") : next[size] > average[size] ? "acima" : "dentro";
+    return { size, average: average[size], next: next[size], reading };
+  });
+}
+
 /** Média por sprint de cada tamanho, arredondada (ex.: 6 · 3 · 1). */
 export function averageSizes(perSprint: TShirtCounts[]): Record<TShirtSize, number> {
   const n = perSprint.length || 1;

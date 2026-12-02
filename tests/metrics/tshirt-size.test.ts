@@ -1,5 +1,21 @@
 import { describe, it, expect } from "vitest";
-import { averageSizes, countSizes, sizeCards, sizeOfHours } from "../../src/metrics/tshirt-size";
+import { averageSizes, compareWithHistory, countSizes, sizeCards, sizeOfHours } from "../../src/metrics/tshirt-size";
+
+describe("histórico × próxima sprint", () => {
+  it("exemplo do bootcamp: P 6×5 e M 3×3 dentro, G 1×2 acima, GG 0×1 quebrar antes", () => {
+    const rows = compareWithHistory({ P: 6, M: 3, G: 1, GG: 0 }, { P: 5, M: 3, G: 2, GG: 1, none: 0, overMax: 0 });
+    expect(rows.map((r) => [r.size, r.average, r.next, r.reading])).toEqual([
+      ["P", 6, 5, "dentro"],
+      ["M", 3, 3, "dentro"],
+      ["G", 1, 2, "acima"],
+      ["GG", 0, 1, "quebrar"],
+    ]);
+  });
+  it("GG é sempre quebrar antes, mesmo que o time já tenha entregue GG", () => {
+    const rows = compareWithHistory({ P: 6, M: 3, G: 1, GG: 2 }, { P: 0, M: 0, G: 0, GG: 1, none: 0, overMax: 0 });
+    expect(rows.find((r) => r.size === "GG")?.reading).toBe("quebrar");
+  });
+});
 
 const h = (hours: number) => hours * 3600;
 
