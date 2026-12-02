@@ -16,6 +16,7 @@ import KpiCards from "@/components/dashboard/KpiCards";
 import CycleTimeChart from "@/components/dashboard/CycleTimeChart";
 import ThroughputVsCycleTime from "@/components/dashboard/ThroughputVsCycleTime";
 import ThroughputDonuts from "@/components/dashboard/ThroughputDonuts";
+import ThroughputBySize from "@/components/dashboard/ThroughputBySize";
 import FlowEfficiencyBars from "@/components/dashboard/FlowEfficiencyBars";
 import WipAgingChart from "@/components/dashboard/WipAgingChart";
 import SprintBurndown from "@/components/dashboard/SprintBurndown";
@@ -335,6 +336,12 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
                   <ThroughputDonuts periodMetrics={data.periodMetrics} />
                   <OccupationBars periodMetrics={data.periodMetrics} teamSize={displayTeamSize} />
                 </div>
+                {/* Vazão por tamanho de camiseta (3 últimas sprints da seleção) */}
+                {squad.methodology === "sprint" && (
+                  <div className="mt-4">
+                    <ThroughputBySize periodMetrics={data.periodMetrics} />
+                  </div>
+                )}
                 <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
                   {/* Esquerda: Eficiência de fluxo, Confiança de Entrega e Forecast; direita: Transbordo, Qualidade e CT de correção */}
                   <div className="flex flex-col gap-4">

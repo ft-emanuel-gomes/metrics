@@ -8,6 +8,7 @@ import { doneAt } from "@/metrics/sprint-burndown";
 import { sprintAllocationHours, type AllocationCard, type AllocationSub } from "@/metrics/sprint-executive";
 import { businessDaysListBrt } from "@/lib/utils";
 import { CYCLE_TIME_END_STATUSES } from "@/config/status-mapping";
+import { fetchCardSizes, type CardSizes } from "./tshirt-sizing";
 
 const SUBTASK_TYPE_NAMES = new Set(["Sub-task", "Subtarefa", "Sub-bug"]);
 const DONE_LIST = [...CYCLE_TIME_END_STATUSES].map((s) => `"${s}"`).join(", ");
@@ -37,6 +38,8 @@ export interface SprintCapacityResult {
   allocatedHours: number;
   /** Comprometido ainda não concluído nesta sprint (alocado − concluído). Não depende do Remaining Estimate. */
   remainingHours: number;
+  /** Comprometido por tamanho de camiseta (P, M, G, GG), por card da sprint */
+  sizes: CardSizes;
   /** Dias úteis da sprint (YYYY-MM-DD, fuso de Brasília) para a faixa do tempo */
   days: string[];
   asOf: string;
@@ -75,7 +78,7 @@ export async function fetchSprintCapacity(
   const windowStartMs = await resolveWindowStartMs(squad.boardId, sprint);
   const isPrior = (d: number | null) => d !== null && d < windowStartMs;
   const base = `project = "${squad.project}" AND sprint = ${sprint.id} AND issuetype in (${STANDARD_TYPES.slice(1, -1)}, ${SUBTASK_TYPES.slice(1, -1)}) AND ${EXCLUDED}`;
-  const fields = ["timetracking", "parent", "issuetype", "status", "created"];
+  const fields = ["timetracking", "parent", "issuetype", "status", "created", "summary"];
   // Abertos: só o estado atual; concluídos: com histórico (quando foram concluídos)
   const [openRaw, doneRaw, canceledRaw] = await Promise.all([
     searchAll(`${base} AND status not in (${DONE_LIST})`, fields, false),
@@ -106,6 +109,13 @@ export async function fetchSprintCapacity(
     if (parentKey && keptKeys.has(parentKey)) subs.push({ key: r.key, parentKey, hours: hours(r), doneAtMs: null, canceled: true });
   }
   const alloc = sprintAllocationHours(cards, subs, isPrior);
+  // Tamanho de camiseta dos cards desta sprint (horas da história inteira, não só o restante desta sprint)
+  const cardKeys = new Set(cards.map((c) => c.key));
+  const sizes = await fetchCardSizes(
+    standardRaw
+      .filter((r) => cardKeys.has(r.key))
+      .map((r) => ({ key: r.key, estimateHours: hours(r), issueType: r.fields.issuetype.name, summary: r.fields.summary }))
+  );
   const allocatedHours = Math.round(alloc.total);
   const remainingHours = Math.max(0, allocatedHours - Math.min(allocatedHours, Math.round(alloc.done)));
   // Capacidade: integrantes × % de atuação × horas por dia × dias úteis (capacity-resolver). Sem configuração
@@ -129,6 +139,7 @@ export async function fetchSprintCapacity(
     availableHours: cap.capacityHours,
     allocatedHours,
     remainingHours,
+    sizes,
     days,
     asOf: new Date().toISOString(),
   };

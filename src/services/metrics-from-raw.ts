@@ -15,6 +15,7 @@ import { calculatePeriodFlowEfficiency } from "@/metrics/flow-efficiency";
 import { calculateSpillover } from "@/metrics/spillover";
 import { calculateOccupation, calculateOccupationWithCapacity, type ResolvedOccupationCapacity } from "@/metrics/occupation";
 import { calculateR2Progress } from "@/metrics/r2-progress";
+import { countSizes, sizeCards } from "@/metrics/tshirt-size";
 import { calculateForecast } from "@/metrics/forecast";
 import { calculateWipAging, buildWipAgingKpi, summarizeWipAging, WIP_AGING_LIMIT_DAYS, type WipAgingResult } from "@/metrics/wip-aging";
 import { calculateP50, calculateP85, calculateP95 } from "@/metrics/percentile";
@@ -148,6 +149,14 @@ export function buildDashboardFromRaw(
       subBugKeys: raw.subBugs.map((b) => b.key),
     });
 
+    // Vazão por tamanho: horas de cada card concluído pela regra da Ocupação (maior entre card e subtasks)
+    const estimateByKey = new Map(raw.standardEstimates.map((s) => [s.key, s.originalEstimateSeconds]));
+    const sizedCards = sizeCards(
+      completedIssues.map((i) => ({ key: i.key, originalEstimateSeconds: estimateByKey.get(i.key) ?? 0, issueType: i.issueType, summary: i.summary })),
+      raw.subtasksWithParent ?? [],
+      raw.canceledSubtasks ?? []
+    );
+
     periodMetrics.push({
       period: raw.period as Period,
       cycleTime,
@@ -155,6 +164,7 @@ export function buildDashboardFromRaw(
       flowEfficiency,
       spillover,
       occupation,
+      sizes: { counts: countSizes(sizedCards), cards: sizedCards },
     });
   }
 

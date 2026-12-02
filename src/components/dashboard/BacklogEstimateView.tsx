@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { BacklogEstimateResult } from "@/services/backlog-estimate";
+import { CommittedSizes } from "./TShirtSize";
 
 const JIRA_BROWSE = "https://montebravo.atlassian.net/browse/";
 const REFRESH_MS = 5 * 60 * 1000;
@@ -143,6 +144,8 @@ export default function BacklogEstimateView({ squadSlug, issueType, title, toggl
           {data.unestimatedCards.length > 8 && ` e mais ${data.unestimatedCards.length - 8}`}.
         </p>
       )}
+      {/* Backlog por tamanho de camiseta: o que a próxima sprint vai comprometer */}
+      {data.sizes && <CommittedSizes sizes={data.sizes} title={`Backlog da ${data.nextSprint.name}`} />}
     </section>
   );
 }
