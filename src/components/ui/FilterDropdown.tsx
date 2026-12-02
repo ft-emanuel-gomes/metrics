@@ -25,6 +25,10 @@ interface FilterDropdownProps {
   selected: string[];
   onApply: (values: string[]) => void;
   disabled?: boolean;
+  /** Lado em que o painel abre (padrão: alinhado à esquerda do botão) */
+  align?: "left" | "right";
+  /** Botão menor (cabeçalho de card) */
+  compact?: boolean;
 }
 
 type CheckState = "on" | "off" | "mixed";
@@ -65,7 +69,7 @@ function Checkbox({ state, onToggle, label, hint, nested }: { state: CheckState;
  * opções com caixa e texto à direita, e rodapé com "Limpar filtro" e "Aplicar".
  * A seleção só vale ao clicar em Aplicar; fechar descarta o rascunho.
  */
-export default function FilterDropdown({ label, summary, groups, selected, onApply, disabled }: FilterDropdownProps) {
+export default function FilterDropdown({ label, summary, groups, selected, onApply, disabled, align = "left", compact = false }: FilterDropdownProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string[]>(selected);
   const ref = useRef<HTMLDivElement>(null);
@@ -111,7 +115,7 @@ export default function FilterDropdown({ label, summary, groups, selected, onApp
         disabled={disabled}
         aria-expanded={open}
         aria-controls={panelId}
-        className="inline-flex items-center gap-2 rounded-full px-4 py-2 text-[12px] font-semibold transition-colors disabled:opacity-50"
+        className={`inline-flex items-center gap-2 rounded-full font-semibold transition-colors disabled:opacity-50 ${compact ? "px-3 py-1 text-[11px]" : "px-4 py-2 text-[12px]"}`}
         style={{
           background: open ? "var(--tab-active-bg)" : "var(--ds-color-feedback-neutral-surface)",
           color: open ? "var(--tab-active-text)" : "var(--ds-color-content-title)",
@@ -127,7 +131,7 @@ export default function FilterDropdown({ label, summary, groups, selected, onApp
       {open && (
         <div
           id={panelId}
-          className="absolute left-0 top-full z-50 mt-2 flex w-[320px] flex-col rounded-3xl"
+          className={`absolute ${align === "right" ? "right-0" : "left-0"} top-full z-50 mt-2 flex w-[320px] max-w-[calc(100vw-2rem)] flex-col rounded-3xl`}
           style={{ background: "var(--ds-color-container-popover-surface)", boxShadow: "var(--ds-shadow-overlay)", border: "1px solid var(--ds-color-container-divider-card)" }}
         >
           <div className="max-h-[360px] overflow-y-auto p-3">

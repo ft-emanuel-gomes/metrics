@@ -128,7 +128,8 @@ export function calculateSprintBurndown(
   const endMs = new Date(sprint.endDate).getTime();
 
   // Trabalho já concluído antes da janela da sprint: fica fora (é da sprint anterior)
-  const windowStartMs = options.windowStartMs === undefined ? undefined : Math.min(options.windowStartMs, startMs);
+  // Pode passar do início quando a anterior foi fechada depois de esta iniciar: o concluído até lá é da anterior
+  const windowStartMs = options.windowStartMs;
   const all = issues;
   const isPrior = (i: BurndownIssue) => {
     const d = doneAt(i);
@@ -140,7 +141,9 @@ export function calculateSprintBurndown(
     const d = doneAt(i);
     return d !== null && windowStartMs !== undefined && d <= startMs ? startMs + 1 : d;
   };
-  const nowMs = Math.min(Math.max(now.getTime(), startMs), endMs + DAY_MS * 365);
+  // Mínimo = logo após o início: sprint iniciada no Jira com data de início no futuro já mostra como concluído o que
+  // foi entregue entre o fechamento da anterior e o início (mesma conta da Vazão da sprint vigente)
+  const nowMs = Math.min(Math.max(now.getTime(), startMs + 1), endMs + DAY_MS * 365);
   const totalDays = Math.max((endMs - startMs) / DAY_MS, 1);
 
   // Soma de pesos: 1 por card, ou horas estimadas por subtask (arredondado em 0,1)
@@ -156,6 +159,9 @@ export function calculateSprintBurndown(
   const added = alloc ? round1(Math.max(0, alloc(Infinity).total - alloc(startMs).total)) : sum(issues.filter((i) => scopeAt(i) > startMs));
   const completed = alloc ? round1(alloc(nowMs).done) : sum(issues.filter((i) => doneMs(i) !== null));
   const priorWork = alloc ? 0 : sum(all.filter(isPrior));
+  // Sprint encerrada (now = encerramento): o que foi concluído DEPOIS (card que passou para a próxima sprint e
+  // foi entregue lá) não conta como concluído nela; fica como restante (transbordo)
+  const completedAt = alloc ? completed : sum(issues.filter((i) => doneMs(i) !== null && (doneMs(i) as number) <= nowMs));
   const remainingNow = remainingAt(nowMs);
   const ideal = (x: number) => Math.max(committed * (1 - x / totalDays), 0);
   const xOf = (t: number) => (t - startMs) / DAY_MS;
@@ -193,7 +199,7 @@ export function calculateSprintBurndown(
     totalDays: Math.round(totalDays * 1000) / 1000,
     committed,
     added,
-    completed,
+    completed: completedAt,
     priorWork,
     remaining: remainingNow,
     idealNow: Math.round(ideal(xOf(Math.min(nowMs, endMs))) * 10) / 10,

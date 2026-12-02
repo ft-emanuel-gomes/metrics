@@ -1,8 +1,7 @@
 /**
  * Permissões efetivas com as consultas reais ao Jira (conta de serviço) e o cadastro de squads atual.
- * Regra e cache em src/lib/permissions.ts. Uma instância por processo (globalThis), compartilhada entre rotas.
+ * Regra em src/lib/permissions.ts.
  */
-
 import { getJiraClient } from "./jira-client";
 import { listSquads } from "./squad-registry";
 import { createPermissionResolver, type EffectivePermissions, type FallbackPermissions, type RoleActors } from "@/lib/permissions";
@@ -40,11 +39,16 @@ async function roleActors(projectKey: string, roleId: number): Promise<RoleActor
   };
 }
 
-const g = globalThis as { __permissionResolver?: ReturnType<typeof createPermissionResolver> };
-const resolver = () => (g.__permissionResolver ??= createPermissionResolver({ groupMembers, roleActors }));
-
-/** Permissões do usuário agora, para as squads ATIVAS do cadastro. */
+/**
+ * Permissões do usuário consultadas no Jira AGORA, para as squads ATIVAS do cadastro.
+ * Chamado só no login e na renovação da sessão; o resultado fica no JWT.
+ * Sem cache entre chamadas: cada login vê o estado atual do Jira (resolver novo a cada chamada).
+ */
 export async function getEffectivePermissions(accountId: string, fallback: FallbackPermissions): Promise<EffectivePermissions> {
   const squads = await listSquads();
-  return resolver().resolve(accountId, squads.map((s) => ({ slug: s.slug, project: s.project })), fallback);
+  return createPermissionResolver({ groupMembers, roleActors }).resolve(
+    accountId,
+    squads.map((s) => ({ slug: s.slug, project: s.project })),
+    fallback
+  );
 }

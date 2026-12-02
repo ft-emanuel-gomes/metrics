@@ -73,11 +73,12 @@ function readTheme(): ChartTheme {
       task: v("--ds-color-chart-4", FALLBACK.issueType.task),
       techDebt: v("--ds-color-brand-blue-8", FALLBACK.issueType.techDebt),
       design: v("--ds-color-brand-blue-7", FALLBACK.issueType.design),
-      bug: v("--ds-color-content-negative", FALLBACK.issueType.bug),
+      // Bug: vermelho forte; Sub-bug: vermelho claro. Mesmos tons nos dois temas (o "negativo" do tema escuro é
+      // um vermelho claro e trocava as cores de Bug e Sub-bug no modo escuro)
+      bug: v("--ds-color-brand-red-6", FALLBACK.issueType.bug),
       spike: v("--ds-color-chart-orange", FALLBACK.issueType.spike),
-      // Sub-bug: tom de vermelho distinto do Bug (claro no tema claro, escuro no tema escuro, para manter contraste
-      // com o rotulo branco); Sub-task: azul mais claro que a Task
-      subBug: v(mode === "light" ? "--ds-color-brand-red-8" : "--ds-color-brand-red-6", FALLBACK.issueType.subBug),
+      // Sub-task: azul mais claro que a Task
+      subBug: v("--ds-color-brand-red-8", FALLBACK.issueType.subBug),
       subTask: v("--ds-color-brand-blue-9", FALLBACK.issueType.subTask),
     },
   };

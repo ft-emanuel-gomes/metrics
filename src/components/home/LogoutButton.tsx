@@ -5,9 +5,13 @@ import { useRouter } from "next/navigation";
 export default function LogoutButton() {
   const router = useRouter();
 
-  function handleLogout() {
-    // Limpar cookie via API
-    document.cookie = "auth-token=; path=/; max-age=0";
+  async function handleLogout() {
+    // O cookie auth-token é httpOnly: só o servidor consegue apagá-lo.
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Sem rede: segue para o login mesmo assim
+    }
     router.push("/login");
     router.refresh();
   }

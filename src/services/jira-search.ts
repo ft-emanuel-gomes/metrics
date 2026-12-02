@@ -2,6 +2,7 @@ import { getJiraClient } from "./jira-client";
 import { getCacheManager } from "@/cache/cache-manager";
 import { CACHE_TTLS, JIRA_FLAGGED_FIELD, isFlaggedValue } from "@/config/jira";
 import { hashString } from "@/lib/utils";
+import { countsInSprint, lastDoneAtMs, latestSprintIdOf, normalizeCanceledThenDone } from "@/metrics/sprint-scope";
 
 /**
  * Modelo interno de issue do Jira
@@ -135,6 +136,10 @@ export async function fetchCompletedIssues(
  */
 export interface JiraIssueWithChangelog extends JiraIssue {
   transitions: { timestamp: string; fromStatus: string; toStatus: string }[];
+  /** Cancelado por engano e depois concluído (conta na última sprint em que esteve; ver sprint-scope.ts) */
+  reopenedFromCanceled?: boolean;
+  /** Sprint mais recente do campo Sprint do Jira */
+  latestSprintId?: number;
 }
 
 /**
@@ -148,11 +153,10 @@ export async function fetchCompletedIssuesWithChangelogs(
   startDate: string,
   endDate: string
 ): Promise<JiraIssueWithChangelog[]> {
-  const cache = getCacheManager();
   const start = startDate.split("T")[0];
   const end = endDate.split("T")[0];
-  const sprintClause = sprintId ? `AND sprint = ${sprintId}` : "";
 
+  // Regra da ÉPOCA (sprints iniciadas antes de 01/12/2026, ver src/metrics/sprint-scope.ts): concluídos no período.
   // Para sprints: buscar issues concluídas na sprint (sem DURING — Sprint Report behavior)
   // Para kanban: usar DURING com as datas da janela temporal
   let jql: string;
@@ -176,8 +180,22 @@ export async function fetchCompletedIssuesWithChangelogs(
     `.trim().replace(/\s+/g, " ");
   }
 
-  const cacheKey = `issues-cl:${hashString(jql)}`;
-  const cached = cache.get<JiraIssueWithChangelog[]>(cacheKey);
+  return searchCompletedWithChangelogs(jql, true);
+}
+
+/** Campo Sprint do Jira (lista de sprints do card) */
+const SPRINT_FIELD = process.env.JIRA_SPRINT_FIELD || "customfield_10020";
+const DONE_STATUSES = new Set(["Concluído", "Done", "Closed", "Finalizado"]);
+
+/**
+ * Executa a JQL e devolve as issues com as transições de status (changelog inline; changelog completo quando o
+ * inline vem truncado), já corrigidas para o card cancelado por engano e depois concluído (normalizeCanceledThenDone).
+ * `onlyDone` = só status ATUAL de conclusão. `useCache` = 1h (sprint encerrada); sem cache para tempo real.
+ */
+async function searchWithChangelogs(jql: string, useCache: boolean, onlyDone = true): Promise<JiraIssueWithChangelog[]> {
+  const cache = getCacheManager();
+  const cacheKey = `issues-cl2:${onlyDone ? 1 : 0}:${hashString(jql)}`;
+  const cached = useCache ? cache.get<JiraIssueWithChangelog[]>(cacheKey) : undefined;
   if (cached) return cached;
 
   const client = getJiraClient();
@@ -188,51 +206,35 @@ export async function fetchCompletedIssuesWithChangelogs(
   do {
     const body: Record<string, unknown> = {
       jql,
-      fields: ["summary", "status", "issuetype", "created", "resolutiondate"],
+      fields: ["summary", "status", "issuetype", "created", "resolutiondate", SPRINT_FIELD],
       expand: "changelog",
       maxResults: 25,
     };
     if (nextPageToken) body.nextPageToken = nextPageToken;
 
-    const response = await client.post<JiraSearchResponse>(
-      "/rest/api/3/search/jql",
-      body
-    );
+    const response = await client.post<JiraSearchResponse>("/rest/api/3/search/jql", body);
 
     for (const raw of response.issues) {
-      // Filtrar: manter apenas status atual = Concluído
       const status = raw.fields.status.name;
-      if (status !== "Concluído" && status !== "Done" && status !== "Closed" && status !== "Finalizado") {
-        continue;
-      }
+      if (onlyDone && !DONE_STATUSES.has(status)) continue;
 
       // Extrair transições de status do changelog inline
       let transitions: { timestamp: string; fromStatus: string; toStatus: string }[] = [];
       const historyCount = raw.changelog?.histories?.length || 0;
-
-      if (raw.changelog?.histories) {
-        for (const history of raw.changelog.histories) {
-          for (const item of history.items) {
-            if (item.field === "status" && item.fromString && item.toString) {
-              transitions.push({
-                timestamp: history.created,
-                fromStatus: item.fromString,
-                toStatus: item.toString,
-              });
-            }
+      for (const history of raw.changelog?.histories ?? []) {
+        for (const item of history.items) {
+          if (item.field === "status" && item.fromString && item.toString) {
+            transitions.push({ timestamp: history.created, fromStatus: item.fromString, toStatus: item.toString });
           }
         }
       }
-
-      // FALLBACK: Se changelog inline tem ≥100 entradas, pode estar truncado.
-      // Buscar changelog completo via endpoint individual com paginação.
+      // Changelog inline com ≥100 entradas pode estar truncado: busca o completo
       if (historyCount >= 100) {
         const { fetchChangelog } = await import("./jira-changelog");
         transitions = await fetchChangelog(raw.key);
       }
-
-      // Ordenar transições cronologicamente
       transitions.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+      const fixed = DONE_STATUSES.has(status) ? normalizeCanceledThenDone(transitions) : { transitions, reopenedFromCanceled: false };
 
       allIssues.push({
         key: raw.key,
@@ -241,7 +243,9 @@ export async function fetchCompletedIssuesWithChangelogs(
         status,
         created: raw.fields.created,
         resolutionDate: raw.fields.resolutiondate || undefined,
-        transitions,
+        transitions: fixed.transitions,
+        ...(fixed.reopenedFromCanceled ? { reopenedFromCanceled: true } : {}),
+        latestSprintId: latestSprintIdOf(raw.fields[SPRINT_FIELD] as { id: number; startDate?: string }[] | null),
       });
     }
 
@@ -249,12 +253,88 @@ export async function fetchCompletedIssuesWithChangelogs(
     hasMore = !response.isLast && !!nextPageToken;
   } while (hasMore);
 
-  // Cache por 1 hora (mesmo que changelogs individuais)
-  cache.set(cacheKey, allIssues, CACHE_TTLS.changelog);
-
+  if (useCache) cache.set(cacheKey, allIssues, CACHE_TTLS.changelog);
   return allIssues;
 }
 
+const searchCompletedWithChangelogs = (jql: string, useCache: boolean) => searchWithChangelogs(jql, useCache, true);
+
+/** Tipos da base do Transbordo (mesma lista de antes: fetchSpilledIssues) */
+const SPILL_TYPES = new Set(["História", "Story", "Bug", "Design", "Technical Debt", "Kaizen", "Task", "Spike"]);
+
+export interface SprintScopedData {
+  /** Concluídos que contam NESTA sprint (base de Vazão, Cycle Time e Eficiência) */
+  completed: JiraIssueWithChangelog[];
+  /** Transbordo: cards da sprint que não foram concluídos nela (concluídos depois do encerramento também) */
+  spilled: JiraIssue[];
+  /** Qualidade: Bugs e Sub-bugs concluídos que contam nesta sprint */
+  bugs: JiraIssue[];
+  subBugs: JiraIssue[];
+}
+
+/**
+ * Regra full (src/metrics/sprint-scope.ts), numa leitura do Jira por sprint:
+ * - concluídos = cards QUE ESTÃO NA SPRINT, com status atual Concluído e concluídos dentro da janela
+ *   [windowStartMs, endMs] (cancelado por engano e depois concluído: na última sprint em que esteve);
+ * - transbordo = cards da sprint fora desse conjunto, sem os concluídos ANTES da janela (trabalho da sprint anterior);
+ * - defeitos = Bugs e Sub-bugs da sprint pela mesma regra dos concluídos (cada defeito numa sprint só).
+ */
+export async function fetchSprintScopedData(
+  project: string,
+  sprintId: number,
+  windowStartMs: number,
+  endMs: number,
+  useCache: boolean
+): Promise<SprintScopedData> {
+  const cardsJql = `
+    project = "${project}"
+    AND sprint = ${sprintId}
+    AND issuetype in (História, Story, Bug, Design, "Technical Debt", Kaizen, Task, Spike)
+    AND status not in (Cancelado, CANCELADO, Rejeitado, "Lista de Pendências")
+  `.trim().replace(/\s+/g, " ");
+  const defectsJql = `
+    project = "${project}"
+    AND sprint = ${sprintId}
+    AND issuetype in (Bug, "Sub-bug")
+    AND status not in (Cancelado, CANCELADO, Rejeitado)
+  `.trim().replace(/\s+/g, " ");
+  const [cards, defects] = await Promise.all([searchWithChangelogs(cardsJql, useCache, false), searchCompletedWithChangelogs(defectsJql, useCache)]);
+
+  const counts = (i: JiraIssueWithChangelog) => DONE_STATUSES.has(i.status) && countsInSprint(i, sprintId, windowStartMs, endMs);
+  const completed = cards.filter(counts);
+  const doneKeys = new Set(completed.map((i) => i.key));
+  const spilled = cards.filter((i) => {
+    if (doneKeys.has(i.key) || !SPILL_TYPES.has(i.issueType)) return false;
+    // Concluído antes da janela: trabalho da sprint anterior, não é transbordo desta
+    if (DONE_STATUSES.has(i.status) && !i.reopenedFromCanceled) {
+      const d = lastDoneAtMs(i.transitions);
+      if (d !== null && d < windowStartMs) return false;
+    }
+    return true;
+  });
+  const done = defects.filter(counts);
+  return {
+    completed,
+    spilled: spilled.map(toPlainIssue),
+    bugs: done.filter((i) => i.issueType === "Bug").map(toPlainIssue),
+    subBugs: done.filter((i) => i.issueType === "Sub-bug").map(toPlainIssue),
+  };
+}
+
+function toPlainIssue(i: JiraIssueWithChangelog): JiraIssue {
+  return { key: i.key, summary: i.summary, issueType: i.issueType, status: i.status, created: i.created, resolutionDate: i.resolutionDate };
+}
+
+/** Concluídos da sprint pela regra full (ver fetchSprintScopedData). */
+export async function fetchSprintScopedCompleted(
+  project: string,
+  sprintId: number,
+  windowStartMs: number,
+  endMs: number,
+  useCache: boolean
+): Promise<JiraIssueWithChangelog[]> {
+  return (await fetchSprintScopedData(project, sprintId, windowStartMs, endMs, useCache)).completed;
+}
 /**
  * Busca issues que NÃO foram concluídas na sprint (transbordo).
  * Base: issues comprometidas no início, excluindo adicionadas.

@@ -3,17 +3,10 @@ import { CYCLE_TIME_END_STATUSES } from "@/config/status-mapping";
 import { JIRA_FLAGGED_FIELD, isFlaggedValue } from "@/config/jira";
 import { fetchActiveSprint } from "./jira-sprints";
 import { getSprintNamer } from "./sprint-display";
-import { CANCELED, EXCLUDED, STANDARD_TYPES, SUBTASK_TYPES, hasCanceledParent, readHistory, searchAll } from "./jira-burndown";
+import { CANCELED, EXCLUDED, STANDARD_TYPES, SUBTASK_TYPES, hasCanceledParent, readAssignee, readHistory, searchAll } from "./jira-burndown";
 import { resolveWindowStartMs } from "./live-sprint-metrics";
 import { doneAt, type BurndownIssue } from "@/metrics/sprint-burndown";
-import { buildSprintExecutive, type ExecCardInput, type ExecPerson, type ExecSubInput, type SprintExecutiveResult } from "@/metrics/sprint-executive";
-
-/** Responsável do Jira (campo assignee) com a foto 48x48. Sem responsável: null. */
-function readAssignee(value: unknown): ExecPerson | null {
-  const a = value as { accountId?: string; displayName?: string; avatarUrls?: Record<string, string> } | null | undefined;
-  if (!a?.accountId) return null;
-  return { accountId: a.accountId, name: a.displayName || "Sem nome", avatarUrl: a.avatarUrls?.["48x48"] || a.avatarUrls?.["32x32"] };
-}
+import { buildSprintExecutive, type ExecCardInput, type ExecSubInput, type SprintExecutiveResult } from "@/metrics/sprint-executive";
 
 
 const DONE_LIST = [...CYCLE_TIME_END_STATUSES].map((s) => `"${s}"`).join(", ");

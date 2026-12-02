@@ -90,7 +90,7 @@ export async function validateUserByEmail(email: string): Promise<AuthUser | nul
   if (!user) return null;
 
   // Admin (grupo jira-admins-montebravo) e projetos com role de acesso, para as squads ativas do cadastro.
-  // Mesma regra recalculada a cada acesso em getAuthSession; sem fallback do login aqui (login novo).
+  // Consultado no Jira só aqui (login e renovação da sessão); depois vale o que está no JWT.
   const { isAdmin, allowedProjects, allowedSquads } = await getEffectivePermissions(user.accountId, { isAdmin: false, allowedProjects: [] });
 
   return {

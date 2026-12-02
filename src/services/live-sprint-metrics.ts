@@ -3,7 +3,8 @@ import { getJiraClient } from "./jira-client";
 import { fetchActiveSprint, fetchAllSprints, type SprintData } from "./jira-sprints";
 import { getSprintNamer } from "./sprint-display";
 import { fetchChangelog, type StatusTransition } from "./jira-changelog";
-import type { JiraIssueWithChangelog } from "./jira-search";
+import { fetchSprintScopedCompleted, type JiraIssueWithChangelog } from "./jira-search";
+import { usesSprintScopedRule, windowStartFromCloses } from "@/metrics/sprint-scope";
 import { calculateCycleTimeP85 } from "@/metrics/cycle-time";
 import { calculateThroughput, type ThroughputPeriodResult } from "@/metrics/throughput";
 import { calculatePeriodFlowEfficiency } from "@/metrics/flow-efficiency";
@@ -40,29 +41,19 @@ function lastDoneAt(transitions: StatusTransition[]): number | null {
   return null;
 }
 
-/** Limite do intervalo entre o fim da sprint anterior e o início da atual (cobre um fim de semana). */
-const MAX_GAP_BEFORE_START_MS = 72 * 3_600_000;
-
 /**
- * Início da janela de apuração da sprint vigente.
+ * Início da janela de apuração de uma sprint (vigente ou encerrada).
  *
- * Regra de negócio: o time costuma concluir cards depois de fechar a sprint anterior e antes de
- * clicar em "Iniciar sprint" na nova (ex.: concluído 12:05, sprint anterior fechada 12:02, nova
- * iniciada 12:08). Usar só o startDate descartaria esses cards: não entrariam em nenhuma sprint.
- * Por isso a janela começa no fechamento (completeDate) da sprint anterior, limitado a 72h antes
- * do início para não varrer períodos sem sprint (ex.: squad parada por semanas).
+ * Regra de negócio: card concluído entre o fechamento de uma sprint e a abertura da seguinte não conta
+ * na sprint fechada; passa a contar na que abre (ex.: concluído 12:05, sprint anterior fechada 12:02,
+ * nova iniciada 12:08). Por isso a janela começa no fechamento (completeDate) da sprint anterior da
+ * squad, qualquer que seja o intervalo entre elas (sem limite de horas). Sem sprint anterior: o início.
  */
 export async function resolveWindowStartMs(boardId: number, active: SprintData): Promise<number> {
   const startMs = new Date(active.startDate).getTime();
   try {
     const all = await fetchAllSprints(boardId, { fresh: true });
-    const previousCloseMs = all
-      .filter((s) => s.state === "closed" && s.id !== active.id && s.completeDate)
-      .map((s) => new Date(s.completeDate as string).getTime())
-      .filter((ms) => Number.isFinite(ms) && ms <= startMs)
-      .sort((a, b) => b - a)[0];
-    if (previousCloseMs === undefined) return startMs;
-    return Math.max(previousCloseMs, startMs - MAX_GAP_BEFORE_START_MS);
+    return windowStartFromCloses(startMs, all.filter((s) => s.state === "closed" && s.id !== active.id));
   } catch {
     // Sem a lista de sprints: mantém o comportamento anterior (início da sprint)
     return startMs;
@@ -103,7 +94,27 @@ export async function fetchLiveSprintMetrics(
 
   const nowMs = Date.now();
   const startMs = await resolveWindowStartMs(squad.boardId, active);
-  // Mesma JQL da Vazão do histórico (concluídos no período, sem amarrar à sprint de origem), em tempo real
+  const sprintOut = { id: active.id, name: (await getSprintNamer())(active.name, active.startDate), startDate: active.startDate, endDate: active.endDate };
+
+  // Regra full (sprints iniciadas a partir de 01/12/2026, src/metrics/sprint-scope.ts): só os cards da sprint,
+  // concluídos na janela dela até agora; mesma base dos Concluídos do Burndown. Sem cache (tempo real).
+  if (usesSprintScopedRule(active.startDate)) {
+    const scoped = (await fetchSprintScopedCompleted(squad.project, active.id, startMs, nowMs + 60_000, false)).filter(
+      (i) => !typeFilter || typeFilter(i.issueType)
+    );
+    const ct = calculateCycleTimeP85(scoped);
+    const eff = calculatePeriodFlowEfficiency(scoped.map((i) => ({ key: i.key, transitions: i.transitions, issueType: i.issueType })));
+    return {
+      sprint: sprintOut,
+      state: "active",
+      cycleTime: { p85: ct.p85, issueCount: ct.issueCount },
+      throughput: calculateThroughput(scoped),
+      flowEfficiency: { efficiency: eff.issues.length > 0 ? eff.efficiency : null, issueCount: eff.issues.length },
+      asOf: new Date().toISOString(),
+    };
+  }
+
+  // Regra da época (sprint iniciada antes de 01/12/2026): concluídos no período, sem amarrar à sprint
   const jql =
     `project = "${squad.project}" ` +
     `AND status CHANGED TO "Concluído" DURING ("${jqlDateTime(startMs)}", "${jqlDateTime(nowMs + 60_000)}") ` +

@@ -6,15 +6,14 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { verifyToken, type JwtPayload } from "./auth-service";
-import { getEffectivePermissions } from "./permissions-service";
 
 /**
  * Obtém a sessão do usuário autenticado a partir dos cookies.
  * Retorna null se não autenticado ou token inválido.
  *
- * O JWT garante só a identidade. isAdmin, allowedSquads e allowedProjects são recalculados a cada acesso
- * (cadastro de squads atual + grupos e roles do Jira, cache de 5 min): squad nova aparece sem novo login e
- * mudança de permissão no Jira vale em até 5 min. Se o cálculo falhar, valem as permissões do login.
+ * As permissões (isAdmin, allowedSquads, allowedProjects) são as do login, gravadas no JWT.
+ * Não consulta o Jira a cada acesso: mudança de grupo ou role no Jira vale no próximo login
+ * (ou na renovação da sessão).
  */
 export async function getAuthSession(): Promise<JwtPayload | null> {
   const cookieStore = await cookies();
@@ -22,15 +21,7 @@ export async function getAuthSession(): Promise<JwtPayload | null> {
 
   if (!token) return null;
 
-  const payload = verifyToken(token);
-  if (!payload) return null;
-  try {
-    const perms = await getEffectivePermissions(payload.accountId, { isAdmin: payload.isAdmin, allowedProjects: payload.allowedProjects ?? [] });
-    return { ...payload, ...perms };
-  } catch (error) {
-    console.error("[auth-session] Falha ao recalcular permissões; usando as do login:", error);
-    return payload;
-  }
+  return verifyToken(token);
 }
 
 /**

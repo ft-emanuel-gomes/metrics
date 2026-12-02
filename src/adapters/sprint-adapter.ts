@@ -2,18 +2,17 @@ import type { SquadConfig } from "@/config/squads";
 import { getLatestSprints, type SprintData } from "@/services/jira-sprints";
 import {
   fetchCompletedIssues,
-  fetchCompletedIssuesWithChangelogs,
   fetchSpilledIssues,
   fetchStandardIssuesWithEstimates,
   fetchSubtasksWithParent,
   fetchCanceledSubtasksWithParent,
-  fetchCompletedBugs,
   fetchR2Epics,
   fetchR2Features,
   fetchWipIssues,
 } from "@/services/jira-search";
 import { fetchChangelogsBatch, fetchFlaggedSinceBatch, fetchSprintAdditionDates } from "@/services/jira-changelog";
 import { resolveSprintCapacity } from "@/services/capacity-resolver";
+import { fetchSprintPeriodData } from "@/services/s3-sync-on-demand";
 import { fetchProjectVersions, findActiveRelease } from "@/services/jira-versions";
 import { calculateCycleTimeP85, generateCycleTimeNote } from "@/metrics/cycle-time";
 import { calculateThroughput } from "@/metrics/throughput";
@@ -89,28 +88,9 @@ export async function fetchSprintDashboard(
     // Garante que itens concluídos após o endDate planejado sejam capturados
     const effectiveEndDate = sprint.completeDate || sprint.endDate;
 
-    // OTIMIZADO: Buscar issues concluídas COM changelogs inline (1-2 requests em vez de 15+)
-    let completedWithCL = await fetchCompletedIssuesWithChangelogs(
-      squad.project,
-      sprint.id,
-      sprint.startDate,
-      effectiveEndDate
-    );
-
-    // Buscar itens de Design concluídos no período (sem filtro de sprint)
-    const designItems = await fetchCompletedIssuesWithChangelogs(
-      squad.project,
-      null, // Sem sprint — busca por período
-      sprint.startDate,
-      effectiveEndDate
-    );
-    // Filtrar apenas Design e evitar duplicatas (issues que já estão na sprint)
-    const existingKeys = new Set(completedWithCL.map((i) => i.key));
-    const designExtras = designItems.filter(
-      (i) => (i.issueType === "Design") && !existingKeys.has(i.key)
-    );
-    // Mesclar Design extras à lista de concluídos
-    completedWithCL = [...completedWithCL, ...designExtras];
+    // Concluídos, Transbordo e Qualidade com a mesma janela e as mesmas regras (src/metrics/sprint-scope.ts)
+    const periodData = await fetchSprintPeriodData(squad, sprint);
+    let completedWithCL = periodData.completedIssues;
 
     // Aplicar filtro por issue type (se ativo)
     if (issueTypeFilter && issueTypeFilter.length > 0) {
@@ -140,12 +120,7 @@ export async function fetchSprintDashboard(
 
     // Transbordo — filtrar apenas issues comprometidas desde o início da sprint
     // (excluir adicionadas mid-sprint via changelog)
-    let spilledIssues = await fetchSpilledIssues(
-      squad.project,
-      sprint.id,
-      sprint.startDate,
-      effectiveEndDate
-    );
+    let spilledIssues = periodData.spilledIssues;
     // Buscar data de adição à sprint para cada issue
     if (spilledIssues.length > 0) {
       const spilledKeys = spilledIssues.map((i) => i.key);
@@ -189,9 +164,7 @@ export async function fetchSprintDashboard(
     const occupation = calculateOccupationWithCapacity(standardEstimates, subtasksForOccupation, cap, canceledForOccupation);
 
     // Bugs / Sub-bugs (qualidade)
-    const { bugs: sprintBugs, subBugs: sprintSubBugs } = await fetchCompletedBugs(
-      squad.project, sprint.id, sprint.startDate, effectiveEndDate
-    );
+    const { bugs: sprintBugs, subBugs: sprintSubBugs } = periodData;
     bugsQuality.push({
       period: sprintToPeriod(sprint).shortName,
       bugs: sprintBugs.length,

@@ -1,7 +1,7 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import type { SprintBurndownResult } from "@/metrics/sprint-burndown";
+import type { BurndownSprintOption, SprintBurndownResponse as SprintBurndownResult } from "@/services/jira-burndown";
 import { useChartTheme } from "@/lib/use-chart-theme";
 
 interface SprintBurndownProps {
@@ -24,12 +24,17 @@ function fmtDateTime(iso: string): string {
   return `${fmtDate(iso)} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
 }
 
+/** "Sprint 2 - R4" → "Release 4" (agrupamento do seletor, como no filtro de Sprints da Visão Geral) */
+const releaseOf = (name: string) => {
+  const m = name.match(/-\s*R(\d+)\s*$/i);
+  return m ? `Release ${m[1]}` : "Outras";
+};
+
 /**
- * Burndown da sprint vigente, SEMPRE em tempo real. Chave no cabeçalho:
+ * Burndown, SEMPRE em tempo real na sprint vigente. Chave no cabeçalho:
  * desligada = standard issues (cards); ligada = Sub-task e Sub-bug em horas (Original Estimate).
- * Busca no Jira a cada abertura, a cada 5 minutos e ao trocar a chave.
- * Área = linha ideal; linha = real.
- * Rótulos: início e fim da sprint (eixo) e valores no início e no ponto atual.
+ * Seletor "Sprint" (lista, como o de Colaborador): vigente e as 2 últimas encerradas, UMA por vez.
+ * Filtro por colaborador (administradores e Tech Leadership) vale para a sprint escolhida.
  */
 export default function SprintBurndown({ squadSlug, issueType, embedded = false }: SprintBurndownProps) {
   const t = useChartTheme();
@@ -37,24 +42,37 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
   const [state, setState] = useState<"loading" | "ok" | "empty" | "error">("loading");
   const [message, setMessage] = useState("");
   const [hoursMode, setHoursMode] = useState(false);
+  // Filtro por colaborador: só para administradores e Tech Leadership (a API informa em canFilterPeople)
+  const [canFilterPeople, setCanFilterPeople] = useState(false);
+  /** null = time todo; "none" = sem responsável; senão o accountId */
+  const [person, setPerson] = useState<string | null>(null);
+  /** Sprint escolhida; null = padrão (vigente; sem vigente, a encerrada mais recente) */
+  const [sprintId, setSprintId] = useState<number | null>(null);
+  const [options, setOptions] = useState<BurndownSprintOption[]>([]);
 
   const load = useCallback(async () => {
     try {
       const qs = new URLSearchParams();
       if (issueType) qs.set("issueType", issueType);
       if (hoursMode) qs.set("mode", "hours");
+      if (person !== null) qs.set("person", person);
+      if (sprintId !== null) qs.set("sprint", String(sprintId));
       const s = qs.toString();
       const res = await fetch(`/api/burndown/${squadSlug}${s ? `?${s}` : ""}`, { cache: "no-store" });
       const json = await res.json();
+      // Sprint escolhida saiu da lista (virou a 3ª encerrada): volta ao padrão
+      if (!res.ok && json?.error === "SPRINT_NOT_ALLOWED") { setSprintId(null); return; }
       if (!res.ok) throw new Error(json.message || "Falha ao buscar a sprint");
+      setCanFilterPeople(json.canFilterPeople === true);
       if (!json.burndown) { setData(null); setState("empty"); return; }
+      setOptions(json.burndown.availableSprints ?? []);
       setData(json.burndown as SprintBurndownResult);
       setState("ok");
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Erro ao buscar o burndown");
       setState("error");
     }
-  }, [squadSlug, issueType, hoursMode]);
+  }, [squadSlug, issueType, hoursMode, person, sprintId]);
 
   useEffect(() => {
     load();
@@ -62,22 +80,89 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
     return () => clearInterval(id);
   }, [load]);
 
+  // Opções agrupadas por release, como no filtro de Sprints da Visão Geral
+  const sprintGroups = useMemo(() => {
+    const groups: { label: string; options: BurndownSprintOption[] }[] = [];
+    for (const o of options) {
+      const label = releaseOf(o.name);
+      let g = groups.find((x) => x.label === label);
+      if (!g) { g = { label, options: [] }; groups.push(g); }
+      g.options.push(o);
+    }
+    return groups;
+  }, [options]);
+
   const wrap = embedded ? "flex flex-1 flex-col justify-center" : "theme-section flex flex-col";
+  const badge = data?.sprintState === "closed" ? `Encerrada em ${fmtDate(data.sprint.endDate)}` : "Tempo real";
+  // Largura pelo conteúdo, sem passar do card (o bloco de controles quebra linha em vez de vazar)
+  const selectCls = "theme-input min-w-0 max-w-full truncate rounded-md py-0.5 text-[11px]";
+  const labelCls = "flex min-w-0 max-w-full items-center gap-1.5 text-[11px] font-semibold t-secondary";
 
   const header = (
-    <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-      <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <h3 className="min-w-0 text-[11px] font-bold uppercase tracking-wide t-secondary">
         Burndown{data ? ` — ${data.sprint.name}` : " da sprint"}
+        {data?.person && <span className="normal-case" style={{ color: "var(--ds-color-content-title)" }}> · {data.person.name}</span>}
       </h3>
-      <div className="flex shrink-0 items-center gap-3">
-        {/* Chave: desligada = quantidade de cards; ligada = horas alocadas (mesma base do Resumo executivo) */}
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2">
+        {options.length > 1 && (
+          <label className={labelCls}>
+            Sprint
+            <select
+              value={String(sprintId ?? data?.sprint.id ?? "")}
+              onChange={(e) => { setState("loading"); setSprintId(Number(e.target.value)); }}
+              className={selectCls}
+              aria-label="Escolher a sprint do Burndown"
+            >
+              {sprintGroups.map((g) => (
+                <optgroup key={g.label} label={g.label}>
+                  {g.options.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}{o.state === "active" ? " · vigente" : ""} ({fmtDate(o.startDate)} – {fmtDate(o.endDate)})
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+        )}
+        {canFilterPeople && (
+          <label className={labelCls}>
+            Colaborador
+            <select
+              value={person ?? ""}
+              onChange={(e) => {
+                const next = e.target.value === "" ? null : e.target.value;
+                setState("loading");
+                setPerson(next);
+                // Colaborador = sempre em horas; "Time todo" volta para cards
+                setHoursMode(next !== null);
+              }}
+              className={selectCls}
+              aria-label="Filtrar o Burndown por colaborador"
+            >
+              <option value="">Time todo</option>
+              {(data?.people ?? []).map((p) => (
+                <option key={p.accountId || "none"} value={p.accountId || "none"}>{p.name}</option>
+              ))}
+              {/* Pessoa escolhida que não tem itens nesta sprint continua selecionável até trocar */}
+              {person !== null && data?.person && !(data.people ?? []).some((p) => (p.accountId || "none") === person) && (
+                <option value={person}>{data.person.name}</option>
+              )}
+            </select>
+          </label>
+        )}
+        {/* Chave: desligada = quantidade de cards; ligada = horas alocadas (mesma base do Resumo executivo).
+            Com colaborador selecionado fica travada em horas (cards só no time todo). */}
         <button
           type="button"
           role="switch"
           aria-checked={hoursMode}
-          onClick={() => { setState("loading"); setHoursMode((v) => !v); }}
-          className="flex items-center gap-2 text-[11px] font-semibold"
-          style={{ color: hoursMode ? "var(--ds-color-content-title)" : "var(--ds-color-content-caption)" }}
+          disabled={person !== null}
+          title={person !== null ? "Com um colaborador selecionado, o Burndown é sempre em horas. Para ver em cards, escolha \"Time todo\"." : undefined}
+          onClick={() => { if (person !== null) return; setState("loading"); setHoursMode((v) => !v); }}
+          className="flex items-center gap-2 text-[11px] font-semibold disabled:cursor-not-allowed"
+          style={{ color: hoursMode ? "var(--ds-color-content-title)" : "var(--ds-color-content-caption)", opacity: person !== null ? 0.6 : 1 }}
         >
           <span
             className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"
@@ -92,7 +177,7 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
           Em horas
         </button>
         <span className="rounded-full px-2.5 py-1 text-[10px] font-semibold" style={{ background: "var(--ds-color-feedback-primary-surface)", color: "var(--ds-color-feedback-primary-label)" }}>
-          Tempo real
+          {badge}
         </span>
       </div>
     </div>
@@ -102,8 +187,8 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
       <div className={wrap}>
         {header}
         <p className="py-6 text-center text-[11px] t-muted">
-          {state === "loading" && "Buscando a sprint ativa no Jira…"}
-          {state === "empty" && "Nenhuma sprint ativa no momento."}
+          {state === "loading" && "Buscando a sprint no Jira…"}
+          {state === "empty" && "Nenhuma sprint vigente ou encerrada recente."}
           {state === "error" && (
             <>
               {message}{" "}
@@ -119,37 +204,62 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
   const isHours = data.unit === "hours";
   const fmtV = (v: number) => (isHours ? `${Number.isInteger(v) ? v : v.toFixed(1).replace(".", ",")}h` : String(v));
   const unitWord = (v: number) => (isHours ? "" : v === 1 ? " card" : " cards");
+
+  return (
+    <div className={wrap}>
+      {header}
+      <SingleSprint data={data} t={t} fmtV={fmtV} unitWord={unitWord} isHours={isHours} />
+    </div>
+  );
+}
+
+type Theme = ReturnType<typeof useChartTheme>;
+interface ViewProps {
+  t: Theme;
+  fmtV: (v: number) => string;
+  unitWord: (v: number) => string;
+  isHours: boolean;
+}
+
+/** Uma sprint: o Burndown de sempre (vigente em tempo real ou encerrada completa). */
+function SingleSprint({ data, t, fmtV, unitWord, isHours }: ViewProps & { data: SprintBurndownResult }) {
+  const closed = data.sprintState === "closed";
   const unestimated = isHours ? data.unestimated ?? [] : [];
   const lastRealIdx = data.rows.reduce((acc, r, i) => (r.remaining !== null ? i : acc), 0);
   // Sprint recém-iniciada: o ponto atual quase coincide com o início; mostra só o rótulo/ponto do início
   const showLast = lastRealIdx > 0 && data.rows[lastRealIdx].x - data.rows[0].x > 0.4;
   const isMarked = (i?: number) => i === 0 || (showLast && i === lastRealIdx);
+  // Posição do rótulo do ponto inicial (desenhado primeiro), para o do ponto atual não ficar em cima dele
+  let firstLabel: { x: number; y: number; width: number } | null = null;
+  const labelWidth = (text: string) => text.length * 7.8; // 13px, peso 600
   const maxY = Math.max(data.committed + data.added, ...data.rows.map((r) => r.remaining ?? 0), 1);
   // Ticks muito próximos do início/fim saem do eixo para não sobrepor os rótulos "Início" e "Fim"
   const ticks = [0, ...data.dayTicks.filter((d) => d.x > 2 && d.x < data.totalDays - 1.6).map((d) => d.x), data.totalDays];
   const tickLabel = (x: number) => {
     if (x === 0) return `Início ${fmtDate(data.sprint.startDate)}`;
-    // Fim exatamente como cadastrado no Jira
+    // Fim exatamente como cadastrado no Jira (encerrada: data do encerramento)
     if (Math.abs(x - data.totalDays) < 0.001) return `Fim ${fmtDate(data.sprint.endDate)}`;
     return data.dayTicks.find((d) => Math.abs(d.x - x) < 0.001)?.label ?? "";
   };
   const diff = data.remaining - data.idealNow;
   const overdue = new Date(data.asOf).getTime() > new Date(data.sprint.endDate).getTime();
-  const reading =
-    diff <= 0.5
-      ? "No ritmo ou à frente da linha ideal."
-      : overdue
-      ? `Prazo da sprint encerrado e ainda aberta no Jira: restam ${fmtV(data.remaining)}${unitWord(data.remaining)}.`
-      : `${fmtV(Math.round(diff))}${unitWord(Math.round(diff))} acima da linha ideal: ritmo abaixo do necessário para fechar a sprint.`;
+  const reading = closed
+    ? data.remaining > 0
+      ? `Sprint encerrada com ${fmtV(data.remaining)}${unitWord(data.remaining)} sem concluir (transbordo).`
+      : "Sprint encerrada com tudo concluído."
+    : diff <= 0.5
+    ? "No ritmo ou à frente da linha ideal."
+    : overdue
+    ? `Prazo da sprint encerrado e ainda aberta no Jira: restam ${fmtV(data.remaining)}${unitWord(data.remaining)}.`
+    : `${fmtV(Math.round(diff))}${unitWord(Math.round(diff))} acima da linha ideal: ritmo abaixo do necessário para fechar a sprint.`;
 
   return (
-    <div className={wrap}>
-      {header}
+    <>
       <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] t-muted">
         <span>Comprometido <strong style={{ color: "var(--ds-color-content-title)" }}>{fmtV(data.committed)}</strong></span>
         {data.added > 0 && <span>Adicionados <strong style={{ color: "var(--ds-color-content-title)" }}>+{fmtV(data.added)}</strong></span>}
         <span>Concluídos <strong style={{ color: "var(--ds-color-content-title)" }}>{fmtV(data.completed)}</strong></span>
-        <span>Restam <strong style={{ color: "var(--ds-color-content-title)" }}>{fmtV(data.remaining)}</strong></span>
+        <span>{closed ? "Sem concluir" : "Restam"} <strong style={{ color: "var(--ds-color-content-title)" }}>{fmtV(data.remaining)}</strong></span>
         {isHours && (
           <span
             className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
@@ -238,23 +348,33 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
                   <g key={`d-${p.index}`} />
                 )
               }
-              label={(p: { x?: number; y?: number; value?: number | null; index?: number }) =>
-                isMarked(p.index) ? (
-                  <text key={`l-${p.index}`} x={p.x} y={(p.y ?? 0) - 12} textAnchor={p.index === 0 ? "start" : "middle"} fill={t.title} fontSize={13} fontWeight={600}>
-                    {p.value === null || p.value === undefined ? "" : fmtV(p.value)}
-                  </text>
+              label={(p: { x?: number; y?: number; value?: number | null; index?: number }) => {
+                if (!isMarked(p.index)) return <g key={`l-${p.index}`} />;
+                const text = p.value === null || p.value === undefined ? "" : fmtV(p.value);
+                const x = p.x ?? 0, y = p.y ?? 0;
+                if (p.index === 0) {
+                  firstLabel = { x, y, width: labelWidth(text) };
+                  return <text key={`l-${p.index}`} x={x} y={y - 12} textAnchor="start" fill={t.title} fontSize={13} fontWeight={600}>{text}</text>;
+                }
+                // Perto do ponto inicial (pouca queima no começo da sprint): o rótulo acima encostaria no do início,
+                // então vai para a direita da bolinha
+                const w = labelWidth(text);
+                const collides = !!firstLabel && Math.abs(y - firstLabel.y) < 30 && x - w / 2 < firstLabel.x + firstLabel.width + 6;
+                return collides ? (
+                  <text key={`l-${p.index}`} x={x + 10} y={y + 4} textAnchor="start" fill={t.title} fontSize={13} fontWeight={600}>{text}</text>
                 ) : (
-                  <g key={`l-${p.index}`} />
-                )
-              }
+                  <text key={`l-${p.index}`} x={x} y={y - 12} textAnchor="middle" fill={t.title} fontSize={13} fontWeight={600}>{text}</text>
+                );
+              }}
             />
           </ComposedChart>
         </ResponsiveContainer>
         </div>
       </div>
       <p className="mt-1 text-[11px] t-muted leading-relaxed">
-        {reading} Linha ideal em dias corridos; atualizado às {fmtDateTime(data.asOf).slice(-5)}.
+        {reading} Linha ideal em dias corridos;{" "}
+        {closed ? `sprint encerrada em ${fmtDate(data.sprint.endDate)}.` : `atualizado às ${fmtDateTime(data.asOf).slice(-5)}.`}
       </p>
-    </div>
+    </>
   );
 }

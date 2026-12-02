@@ -4,7 +4,6 @@ import { listSquads } from "@/services/squad-registry";
 import { getLatestSprints, type SprintData } from "@/services/jira-sprints";
 import {
   fetchCompletedIssuesWithChangelogs,
-  fetchSpilledIssues,
   fetchStandardIssuesWithEstimates,
   fetchCanceledSubtasksWithParent,
   fetchCompletedBugs,
@@ -26,6 +25,8 @@ import {
   type RawR2Data,
 } from "@/services/s3-raw-storage";
 import { saveSyncMeta } from "@/services/s3-storage";
+import { fetchSprintPeriodData } from "@/services/s3-sync-on-demand";
+import { COMPLETED_RULE } from "@/services/s3-raw-storage";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -126,35 +127,13 @@ async function syncSprintPeriod(squad: SquadConfig, sprint: SprintData): Promise
   // Usar completeDate como fim real do período
   const effectiveEndDate = sprint.completeDate || sprint.endDate;
 
-  // Issues concluídas com changelogs
-  let completedIssues = await fetchCompletedIssuesWithChangelogs(
-    squad.project, sprint.id, sprint.startDate, effectiveEndDate
-  );
-
-  // Design extras (por período, sem filtro de sprint)
-  const designItems = await fetchCompletedIssuesWithChangelogs(
-    squad.project, null, sprint.startDate, effectiveEndDate
-  );
-  const existingKeys = new Set(completedIssues.map((i) => i.key));
-  const designExtras = designItems.filter(
-    (i) => i.issueType === "Design" && !existingKeys.has(i.key)
-  );
-  completedIssues = [...completedIssues, ...designExtras];
-
-  // Issues transbordadas
-  const spilledIssues = await fetchSpilledIssues(
-    squad.project, sprint.id, sprint.startDate, effectiveEndDate
-  );
+  // Concluídos, Transbordo e Qualidade: mesma janela e mesmas regras (src/metrics/sprint-scope.ts)
+  const { completedIssues, spilledIssues, bugs, subBugs } = await fetchSprintPeriodData(squad, sprint);
 
   // Estimates para ocupação
   const standardEstimates = await fetchStandardIssuesWithEstimates(squad.project, sprint.id);
   // Canceladas/rejeitadas: descontadas da estimativa do card pai na Ocupação
   const canceledSubtasks = await fetchCanceledSubtasksWithParent(squad.project, sprint.id);
-
-  // Bugs e Sub-bugs
-  const { bugs, subBugs } = await fetchCompletedBugs(
-    squad.project, sprint.id, sprint.startDate, effectiveEndDate
-  );
 
   const num = sprint.name.match(/Sprint\s*(\d+)/i)?.[1] || sprint.name.match(/(\d+)/)?.[1] || String(sprint.id);
 
@@ -173,6 +152,7 @@ async function syncSprintPeriod(squad: SquadConfig, sprint: SprintData): Promise
     spilledIssues,
     bugs,
     subBugs,
+    completedRule: COMPLETED_RULE,
   };
 
   await saveRawPeriod(squad.slug, `sprint-${sprint.id}`, rawPeriod);
