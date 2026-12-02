@@ -1,100 +1,75 @@
 import { NextRequest, NextResponse } from "next/server";
-import { validateUserByEmail, generateToken } from "@/services/auth-service";
-import { loadRefreshToken, refreshAtlassianToken, saveRefreshToken } from "@/services/auth-tokens";
+import { generateToken } from "@/services/auth-service";
+import { resumeDeviceSession } from "@/services/device-login";
+import { loadDeviceSession } from "@/services/auth-tokens";
+import { DEVICE_COOKIE, clearAuthCookies, setSessionCookie } from "@/lib/auth-cookies";
 
 export const dynamic = "force-dynamic";
 
 /**
- * POST /api/auth/login
+ * POST /api/auth/login (botão Entrar)
  *
- * Fluxo seguro:
- * 1. Valida que o email existe no Jira (usuário ativo com permissões)
- * 2. Verifica se o usuário já consentiu antes (refresh_token no S3)
- *    - Se SIM: valida o refresh_token na Atlassian → login direto (sem consentimento)
- *    - Se NÃO: retorna needsOAuth=true → frontend redireciona para OAuth (login + consentimento)
- *
- * Segurança: O refresh_token só existe se o usuário já autenticou com senha + 2FA + consentiu.
- * Usar o refresh_token é equivalente a uma sessão "lembrar-me" — a identidade já foi provada.
+ * A identidade é SEMPRE provada na Atlassian. O e-mail digitado NÃO identifica ninguém:
+ * - Aparelho que já fez login na Atlassian (cookie device-token válido) e e-mail igual ao do aparelho
+ *   → retoma a sessão sem novo login ("lembrar de mim"), conferindo o refresh token e o account_id na Atlassian.
+ * - Qualquer outro caso (sem cookie, cookie inválido/expirado, e-mail de outra pessoa)
+ *   → needsOAuth=true: o frontend redireciona para o login da Atlassian.
  *
  * Body: { email: string }
  */
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { email } = body;
+    const body = await request.json().catch(() => ({}));
+    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
 
-    if (!email || typeof email !== "string") {
+    if (!email) {
       return NextResponse.json(
         { error: "EMAIL_REQUIRED", message: "Informe o email corporativo." },
         { status: 400 }
       );
     }
 
-    const emailLower = email.trim().toLowerCase();
+    const deviceToken = request.cookies.get(DEVICE_COOKIE)?.value;
+    const device = await loadDeviceSession(deviceToken).catch(() => null);
 
-    // 1. Validar que o usuário existe no Jira e tem permissões
-    const user = await validateUserByEmail(emailLower);
-
-    if (!user) {
-      return NextResponse.json(
-        { error: "USER_NOT_FOUND", message: "Usuário não encontrado ou sem acesso ao sistema." },
-        { status: 401 }
-      );
-    }
-
-    if (user.allowedSquads.length === 0) {
-      return NextResponse.json(
-        { error: "NO_PERMISSIONS", message: "Usuário sem permissão em nenhum projeto." },
-        { status: 403 }
-      );
-    }
-
-    // 2. Verificar se já tem consentimento salvo (refresh_token no S3)
-    const storedRefreshToken = await loadRefreshToken(user.accountId).catch(() => null);
-
-    if (!storedRefreshToken) {
-      // Sem consentimento prévio → precisa OAuth completo (login + consentimento)
+    // Sem aparelho conhecido, ou e-mail de outra pessoa: login na Atlassian
+    if (!device || (device.email && device.email.toLowerCase() !== email)) {
       return NextResponse.json({
         success: false,
         needsOAuth: true,
-        message: "Primeira autenticação. Você será redirecionado para a Atlassian.",
+        message: "Você será redirecionado para a Atlassian.",
       });
     }
 
-    // 3. Tem consentimento → validar refresh_token na Atlassian
-    const result = await refreshAtlassianToken(storedRefreshToken);
+    const result = await resumeDeviceSession(deviceToken);
 
-    if (!result) {
-      // Refresh_token expirou ou foi revogado → precisa OAuth novamente
-      return NextResponse.json({
+    if (!result.ok) {
+      if (result.reason === "USER_NOT_FOUND") {
+        return NextResponse.json(
+          { error: "USER_NOT_FOUND", message: "Usuário não encontrado ou sem acesso ao sistema." },
+          { status: 401 }
+        );
+      }
+      if (result.reason === "NO_PERMISSIONS") {
+        return NextResponse.json(
+          { error: "NO_PERMISSIONS", message: "Usuário sem permissão em nenhum projeto." },
+          { status: 403 }
+        );
+      }
+      const response = NextResponse.json({
         success: false,
         needsOAuth: true,
         message: "Sessão expirada. Você será redirecionado para a Atlassian.",
       });
+      clearAuthCookies(response);
+      return response;
     }
-
-    // 4. Refresh_token válido — salvar novo se rotacionou
-    if (result.refreshToken !== storedRefreshToken) {
-      await saveRefreshToken(user.accountId, emailLower, result.refreshToken).catch(() => {});
-    }
-
-    // 5. Login bem-sucedido — gerar JWT
-    const token = generateToken(user);
 
     const response = NextResponse.json({ success: true });
-
-    response.cookies.set("auth-token", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 30 * 24 * 60 * 60,
-      path: "/",
-    });
-
+    setSessionCookie(response, generateToken(result.user));
     return response;
   } catch (error) {
     console.error("[Auth] Erro no login:", error);
-    const message = error instanceof Error ? error.message : "Erro interno";
-    return NextResponse.json({ error: "INTERNAL_ERROR", message }, { status: 500 });
+    return NextResponse.json({ error: "INTERNAL_ERROR", message: "Erro interno" }, { status: 500 });
   }
 }
