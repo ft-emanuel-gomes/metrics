@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { publicUrl } from "@/lib/public-url";
-import { validateUserByEmail, generateToken } from "@/services/auth-service";
+import { validateUserByAccountId, generateToken } from "@/services/auth-service";
 import { saveRefreshToken } from "@/services/auth-tokens";
 
 export const dynamic = "force-dynamic";
@@ -69,15 +69,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(publicUrl("/login?error=user_fetch", request));
     }
 
-    const meData = await meResponse.json();
-    const email = meData.email;
+    const meData = (await meResponse.json()) as { account_id?: string; email?: string };
+    const accountId = meData.account_id;
+    const email = meData.email ?? "";
 
-    if (!email) {
-      return NextResponse.redirect(publicUrl("/login?error=no_email", request));
+    if (!accountId) {
+      return NextResponse.redirect(publicUrl("/login?error=user_fetch", request));
     }
 
-    // 3. Validar permissões do usuário no Jira
-    const user = await validateUserByEmail(email);
+    // 3. Validar permissões do usuário no Jira pela identidade da Atlassian (account_id), nunca pelo e-mail
+    const user = await validateUserByAccountId(accountId, email);
 
     if (!user) {
       return NextResponse.redirect(publicUrl("/login?error=no_permissions", request));

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyToken, validateUserByEmail, generateToken } from "@/services/auth-service";
+import { validateUserByAccountId, generateToken } from "@/services/auth-service";
 import { loadRefreshToken, refreshAtlassianToken, saveRefreshToken } from "@/services/auth-tokens";
 
 export const dynamic = "force-dynamic";
@@ -53,8 +53,8 @@ export async function POST(request: NextRequest) {
     await saveRefreshToken(accountId, email || "", result.refreshToken).catch(() => {});
   }
 
-  // Revalidar permissões do usuário (podem ter mudado)
-  const user = email ? await validateUserByEmail(email) : null;
+  // Revalidar permissões do usuário (podem ter mudado), pela identidade do JWT (accountId), nunca pelo e-mail
+  const user = await validateUserByAccountId(accountId, email || undefined);
 
   if (!user) {
     return NextResponse.json({ error: "User no longer valid" }, { status: 401 });
