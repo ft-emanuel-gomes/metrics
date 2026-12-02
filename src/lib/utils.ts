@@ -59,10 +59,12 @@ export function formatShortDate(isoDate: string): string {
  * Formata data ISO para display completo (DD/MM/AAAA)
  */
 export function formatFullDate(isoDate: string): string {
-  const d = new Date(isoDate);
-  const day = String(d.getDate()).padStart(2, "0");
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const year = d.getFullYear();
+  // Sempre no horário de Brasília, em qualquer servidor (o EC2 roda em UTC: uma sprint encerrada às 23:59 de
+  // 30/11 aparecia como 01/12)
+  const d = new Date(new Date(isoDate).getTime() - 3 * 3_600_000);
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const year = d.getUTCFullYear();
   return `${day}/${month}/${year}`;
 }
 

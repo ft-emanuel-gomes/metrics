@@ -6,14 +6,13 @@ import {
   fetchStandardIssuesWithEstimates,
   fetchSubtasksWithParent,
   fetchCanceledSubtasksWithParent,
-  fetchCompletedBugs,
   fetchR2Epics,
   fetchR2Features,
   fetchWipIssues,
 } from "@/services/jira-search";
 import { fetchChangelogsBatch, fetchFlaggedSinceBatch, fetchSprintAdditionDates } from "@/services/jira-changelog";
 import { resolveSprintCapacity } from "@/services/capacity-resolver";
-import { fetchSprintCompletedIssues } from "@/services/s3-sync-on-demand";
+import { fetchSprintPeriodData } from "@/services/s3-sync-on-demand";
 import { fetchProjectVersions, findActiveRelease } from "@/services/jira-versions";
 import { calculateCycleTimeP85, generateCycleTimeNote } from "@/metrics/cycle-time";
 import { calculateThroughput } from "@/metrics/throughput";
@@ -89,8 +88,9 @@ export async function fetchSprintDashboard(
     // Garante que itens concluídos após o endDate planejado sejam capturados
     const effectiveEndDate = sprint.completeDate || sprint.endDate;
 
-    // Concluídos com changelogs: regra pela data de início da sprint (src/metrics/sprint-scope.ts)
-    let completedWithCL = await fetchSprintCompletedIssues(squad, sprint);
+    // Concluídos, Transbordo e Qualidade com a mesma janela e as mesmas regras (src/metrics/sprint-scope.ts)
+    const periodData = await fetchSprintPeriodData(squad, sprint);
+    let completedWithCL = periodData.completedIssues;
 
     // Aplicar filtro por issue type (se ativo)
     if (issueTypeFilter && issueTypeFilter.length > 0) {
@@ -120,12 +120,7 @@ export async function fetchSprintDashboard(
 
     // Transbordo — filtrar apenas issues comprometidas desde o início da sprint
     // (excluir adicionadas mid-sprint via changelog)
-    let spilledIssues = await fetchSpilledIssues(
-      squad.project,
-      sprint.id,
-      sprint.startDate,
-      effectiveEndDate
-    );
+    let spilledIssues = periodData.spilledIssues;
     // Buscar data de adição à sprint para cada issue
     if (spilledIssues.length > 0) {
       const spilledKeys = spilledIssues.map((i) => i.key);
@@ -169,9 +164,7 @@ export async function fetchSprintDashboard(
     const occupation = calculateOccupationWithCapacity(standardEstimates, subtasksForOccupation, cap, canceledForOccupation);
 
     // Bugs / Sub-bugs (qualidade)
-    const { bugs: sprintBugs, subBugs: sprintSubBugs } = await fetchCompletedBugs(
-      squad.project, sprint.id, sprint.startDate, effectiveEndDate
-    );
+    const { bugs: sprintBugs, subBugs: sprintSubBugs } = periodData;
     bugsQuality.push({
       period: sprintToPeriod(sprint).shortName,
       bugs: sprintBugs.length,

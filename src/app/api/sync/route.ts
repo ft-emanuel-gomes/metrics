@@ -3,7 +3,6 @@ import { getAllSquads, type SquadConfig } from "@/config/squads";
 import { getLatestSprints, type SprintData } from "@/services/jira-sprints";
 import {
   fetchCompletedIssuesWithChangelogs,
-  fetchSpilledIssues,
   fetchStandardIssuesWithEstimates,
   fetchCanceledSubtasksWithParent,
   fetchCompletedBugs,
@@ -25,7 +24,7 @@ import {
   type RawR2Data,
 } from "@/services/s3-raw-storage";
 import { saveSyncMeta } from "@/services/s3-storage";
-import { fetchSprintCompletedIssues } from "@/services/s3-sync-on-demand";
+import { fetchSprintPeriodData } from "@/services/s3-sync-on-demand";
 import { COMPLETED_RULE } from "@/services/s3-raw-storage";
 
 export const dynamic = "force-dynamic";
@@ -127,24 +126,13 @@ async function syncSprintPeriod(squad: SquadConfig, sprint: SprintData): Promise
   // Usar completeDate como fim real do período
   const effectiveEndDate = sprint.completeDate || sprint.endDate;
 
-  // Issues concluídas com changelogs: regra pela data de início da sprint (src/metrics/sprint-scope.ts).
-  // Sprints anteriores a 01/12/2026 seguem a regra da época, então regravar não muda o histórico.
-  const completedIssues = await fetchSprintCompletedIssues(squad, sprint);
-
-  // Issues transbordadas
-  const spilledIssues = await fetchSpilledIssues(
-    squad.project, sprint.id, sprint.startDate, effectiveEndDate
-  );
+  // Concluídos, Transbordo e Qualidade: mesma janela e mesmas regras (src/metrics/sprint-scope.ts)
+  const { completedIssues, spilledIssues, bugs, subBugs } = await fetchSprintPeriodData(squad, sprint);
 
   // Estimates para ocupação
   const standardEstimates = await fetchStandardIssuesWithEstimates(squad.project, sprint.id);
   // Canceladas/rejeitadas: descontadas da estimativa do card pai na Ocupação
   const canceledSubtasks = await fetchCanceledSubtasksWithParent(squad.project, sprint.id);
-
-  // Bugs e Sub-bugs
-  const { bugs, subBugs } = await fetchCompletedBugs(
-    squad.project, sprint.id, sprint.startDate, effectiveEndDate
-  );
 
   const num = sprint.name.match(/Sprint\s*(\d+)/i)?.[1] || sprint.name.match(/(\d+)/)?.[1] || String(sprint.id);
 

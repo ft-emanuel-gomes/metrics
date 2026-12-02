@@ -6,7 +6,6 @@
 import type { SquadConfig } from "@/config/squads";
 import {
   fetchCompletedIssuesWithChangelogs,
-  fetchSpilledIssues,
   fetchStandardIssuesWithEstimates,
   fetchSubtasksWithParent,
   fetchCanceledSubtasksWithParent,
@@ -14,7 +13,8 @@ import {
   fetchWipIssues,
   fetchR2Epics,
   fetchR2Features,
-  fetchSprintScopedCompleted,
+  fetchSprintScopedData,
+  type JiraIssue,
   type JiraIssueWithChangelog,
 } from "@/services/jira-search";
 import { fetchChangelogsBatch, fetchFlaggedSinceBatch } from "@/services/jira-changelog";
@@ -42,13 +42,31 @@ import {
  * - iniciada antes: regra da época (concluídos no período + Design do período), para não mudar o histórico.
  */
 export async function fetchSprintCompletedIssues(squad: SquadConfig, sprint: SprintData): Promise<JiraIssueWithChangelog[]> {
+  return (await fetchSprintPeriodData(squad, sprint)).completedIssues;
+}
+
+/**
+ * Concluídos, Transbordo e Qualidade de uma sprint encerrada, todos com a MESMA janela e as mesmas regras
+ * (src/metrics/sprint-scope.ts): hora exata em Brasília, cada card e cada defeito numa sprint só, card concluído
+ * depois do encerramento é transbordo, cancelado por engano e depois concluído conta na última sprint em que esteve.
+ * Sprints anteriores a 01/12/2026: base da época (concluídos no período) corrigida da mesma forma.
+ */
+export async function fetchSprintPeriodData(
+  squad: SquadConfig,
+  sprint: SprintData
+): Promise<{ completedIssues: JiraIssueWithChangelog[]; spilledIssues: JiraIssue[]; bugs: JiraIssue[]; subBugs: JiraIssue[] }> {
   const effectiveEndDate = sprint.completeDate || sprint.endDate;
   const endMs = new Date(effectiveEndDate).getTime();
   const windowStartMs = await resolveWindowStartMs(squad.boardId, sprint);
-  const inSprint = await fetchSprintScopedCompleted(squad.project, sprint.id, windowStartMs, endMs, true);
-  if (usesSprintScopedRule(sprint.startDate)) return inSprint;
-  // Histórico: base da época corrigida (cada card só na sprint da última conclusão; ver correctHistoricalCompleted)
-  return correctHistoricalCompleted(await fetchLegacySprintCompleted(squad, sprint), inSprint, windowStartMs, endMs);
+  const scoped = await fetchSprintScopedData(squad.project, sprint.id, windowStartMs, endMs, true);
+  const completedIssues = usesSprintScopedRule(sprint.startDate)
+    ? scoped.completed
+    : // Histórico: base da época corrigida (cada card só na sprint da última conclusão; ver correctHistoricalCompleted)
+      correctHistoricalCompleted(await fetchLegacySprintCompleted(squad, sprint), scoped.completed, windowStartMs, endMs);
+  // Transbordo: card da sprint que não está entre os concluídos que contam nela
+  const doneKeys = new Set(completedIssues.map((i) => i.key));
+  const spilledIssues = scoped.spilled.filter((i) => !doneKeys.has(i.key));
+  return { completedIssues, spilledIssues, bugs: scoped.bugs, subBugs: scoped.subBugs };
 }
 
 /** Base da época (sprints anteriores a 01/12/2026): concluídos no período (dias) + Design do período. */
@@ -78,7 +96,9 @@ export async function ensureCompletedRule(squad: SquadConfig, periodKey: string,
       endDate: raw.period.endDate,
       completeDate: raw.period.endDate,
     };
-    const updated: RawPeriodData = { ...raw, completedIssues: await fetchSprintCompletedIssues(squad, sprint), completedRule: COMPLETED_RULE };
+    // Refaz concluídos, Transbordo e Qualidade (mesma regra); estimativas e Ocupação ficam como estão
+    const fresh = await fetchSprintPeriodData(squad, sprint);
+    const updated: RawPeriodData = { ...raw, ...fresh, completedRule: COMPLETED_RULE };
     await saveRawPeriod(squad.slug, periodKey, updated).catch(() => undefined);
     return updated;
   } catch {
@@ -105,23 +125,13 @@ export async function fetchAndSaveSprintPeriod(
   // Usar completeDate como fim real do período
   const effectiveEndDate = sprint.completeDate || sprint.endDate;
 
-  // Issues concluídas com changelogs (regra pela data de início da sprint)
-  const completedIssues = await fetchSprintCompletedIssues(squad, sprint);
-
-  // Spillover
-  const spilledIssues = await fetchSpilledIssues(
-    squad.project, sprint.id, sprint.startDate, effectiveEndDate
-  );
+  // Concluídos, Transbordo e Qualidade com a mesma janela e as mesmas regras
+  const { completedIssues, spilledIssues, bugs, subBugs } = await fetchSprintPeriodData(squad, sprint);
 
   // Estimates
   const standardEstimates = await fetchStandardIssuesWithEstimates(squad.project, sprint.id);
   const subtasksWithParent = await fetchSubtasksWithParent(squad.project, sprint.id);
   const canceledSubtasks = await fetchCanceledSubtasksWithParent(squad.project, sprint.id);
-
-  // Bugs
-  const { bugs, subBugs } = await fetchCompletedBugs(
-    squad.project, sprint.id, sprint.startDate, effectiveEndDate
-  );
 
   const num = sprint.name.match(/Sprint\s*(\d+)/i)?.[1] || sprint.name.match(/(\d+)/)?.[1] || String(sprint.id);
 

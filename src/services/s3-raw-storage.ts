@@ -50,7 +50,8 @@ export interface RawPeriodData {
 }
 
 /** Regra atual dos concluídos da sprint: janela da sprint (sem limite de horas) e cada card numa sprint só. */
-export const COMPLETED_RULE = "sprint-window-v1";
+// v2: Transbordo e Qualidade na mesma regra; cancelado por engano e depois concluído na última sprint em que esteve
+export const COMPLETED_RULE = "sprint-window-v2";
 
 /** WIP Aging raw — issues atualmente no fluxo com changelogs */
 export interface RawWipData {

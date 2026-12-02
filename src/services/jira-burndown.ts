@@ -5,6 +5,8 @@ import { fetchChangelog } from "./jira-changelog";
 import { calculateSprintBurndown, doneAt, type BurndownIssue, type SprintBurndownResult } from "@/metrics/sprint-burndown";
 import { resolveWindowStartMs } from "./live-sprint-metrics";
 import { getSprintNamer } from "./sprint-display";
+import { normalizeCanceledThenDone } from "@/metrics/sprint-scope";
+import { CYCLE_TIME_END_STATUSES } from "@/config/status-mapping";
 import { UNASSIGNED_ID, peopleAllocation, sprintAllocationHours, type AllocationSub, type ExecPerson } from "@/metrics/sprint-executive";
 
 /** Link entre issues como o Jira devolve (só o que o app usa). */
@@ -89,6 +91,8 @@ export async function readHistory(r: RawSearchIssue, sprintId: number) {
   // Changelog inline pode vir truncado (100 históricos): buscar o completo só das transições de status
   if (histories.length >= 100) transitions = await fetchChangelog(r.key);
   transitions.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+  // Cancelado por engano e depois concluído: a conclusão vale no momento do cancelamento (mesma regra da Vazão)
+  if (CYCLE_TIME_END_STATUSES.has(r.fields.status.name)) transitions = normalizeCanceledThenDone(transitions).transitions;
   // 1ª mudança do campo Sprint que passa a conter o id e antes não continha
   const sid = String(sprintId);
   let sprintAddedAt: string | undefined;

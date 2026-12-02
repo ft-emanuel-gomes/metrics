@@ -21,6 +21,55 @@ export function usesSprintScopedRule(sprintStartIso: string): boolean {
   return Number.isFinite(ms) && ms >= CUTOFF_MS;
 }
 
+const CANCELED_STATUSES = new Set(["Cancelado", "CANCELADO", "Rejeitado"]);
+
+/**
+ * Card cancelado POR ENGANO e depois movido de Cancelado direto para Concluído (regra de negócio, 02/12/2026):
+ * o trabalho foi feito (subtasks concluídas), só o status foi para o lugar errado. A conclusão vale no momento em
+ * que o card foi para Cancelado, e ele conta na ÚLTIMA sprint em que esteve (ver isReopenedFromCanceled e o
+ * latestSprintId das issues). Assim o Cycle Time não estica até a correção de status.
+ * Devolve as transições corrigidas (a ida para Cancelado vira a conclusão; a saída de Cancelado some).
+ */
+export function normalizeCanceledThenDone<T extends { timestamp: string; fromStatus: string; toStatus: string }>(
+  transitions: T[]
+): { transitions: T[]; reopenedFromCanceled: boolean } {
+  let doneIdx = -1;
+  for (let i = transitions.length - 1; i >= 0; i--) {
+    if (CYCLE_TIME_END_STATUSES.has(transitions[i].toStatus)) { doneIdx = i; break; }
+  }
+  if (doneIdx < 0 || !CANCELED_STATUSES.has(transitions[doneIdx].fromStatus)) return { transitions, reopenedFromCanceled: false };
+  let cancelIdx = -1;
+  for (let i = doneIdx - 1; i >= 0; i--) {
+    if (CANCELED_STATUSES.has(transitions[i].toStatus)) { cancelIdx = i; break; }
+  }
+  if (cancelIdx < 0) return { transitions, reopenedFromCanceled: false };
+  const out = transitions.filter((_, i) => i !== doneIdx).map((t, i) => (i === cancelIdx ? { ...t, toStatus: transitions[doneIdx].toStatus } : t));
+  return { transitions: out, reopenedFromCanceled: true };
+}
+
+/** Sprint mais recente (por início) do campo Sprint do Jira; undefined se não houver. */
+export function latestSprintIdOf(sprints: { id: number; startDate?: string }[] | null | undefined): number | undefined {
+  const list = (sprints ?? []).filter((s) => typeof s.id === "number");
+  if (list.length === 0) return undefined;
+  // Sem data (sprint futura ainda sem início) conta como a mais recente
+  const ms = (s: { startDate?: string }) => (s.startDate ? new Date(s.startDate).getTime() : Number.POSITIVE_INFINITY);
+  return [...list].sort((a, b) => ms(b) - ms(a) || b.id - a.id)[0].id;
+}
+
+/**
+ * O card concluído conta NESTA sprint? Card comum: concluído dentro da janela. Card cancelado por engano e depois
+ * concluído: conta só na última sprint em que esteve.
+ */
+export function countsInSprint(
+  issue: { transitions: { timestamp: string; toStatus: string }[]; reopenedFromCanceled?: boolean; latestSprintId?: number },
+  sprintId: number,
+  windowStartMs: number,
+  endMs: number
+): boolean {
+  if (issue.reopenedFromCanceled) return issue.latestSprintId === sprintId;
+  return doneWithinWindow(issue.transitions, windowStartMs, endMs);
+}
+
 /** Última transição para um status de conclusão (ms); null se nunca concluiu. */
 export function lastDoneAtMs(transitions: { timestamp: string; toStatus: string }[]): number | null {
   for (let i = transitions.length - 1; i >= 0; i--) {
@@ -49,15 +98,18 @@ export function windowStartFromCloses(startMs: number, others: { startDate: stri
  * Tira duplicatas (dia de virada, card reaberto) e leva para a sprint seguinte o concluído entre o fechamento
  * e a abertura dela (só se estiver nela no Jira). Card numa sprint só e concluído dentro dela não muda.
  */
-export function correctHistoricalCompleted<T extends { key: string; transitions: { timestamp: string; toStatus: string }[] }>(
-  legacy: T[],
-  inSprint: T[],
-  windowStartMs: number,
-  endMs: number
-): T[] {
+export function correctHistoricalCompleted<
+  T extends { key: string; transitions: { timestamp: string; toStatus: string }[]; reopenedFromCanceled?: boolean }
+>(legacy: T[], inSprint: T[], windowStartMs: number, endMs: number): T[] {
+  // `inSprint` já vem filtrado pela regra (countsInSprint). Da base da época só entra o card comum concluído na
+  // janela; o cancelado por engano só conta pela regra da última sprint (vem de inSprint).
   const byKey = new Map<string, T>();
-  for (const i of [...legacy, ...inSprint]) if (!byKey.has(i.key)) byKey.set(i.key, i);
-  return [...byKey.values()].filter((i) => doneWithinWindow(i.transitions, windowStartMs, endMs));
+  for (const i of inSprint) byKey.set(i.key, i);
+  for (const i of legacy) {
+    if (byKey.has(i.key) || i.reopenedFromCanceled) continue;
+    if (doneWithinWindow(i.transitions, windowStartMs, endMs)) byKey.set(i.key, i);
+  }
+  return [...byKey.values()];
 }
 
 /** Concluído dentro da janela da sprint [início da janela, encerramento]. */
