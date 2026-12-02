@@ -6,6 +6,8 @@ import { calculateSprintBurndown, doneAt, type BurndownIssue, type SprintBurndow
 import { resolveWindowStartMs } from "./live-sprint-metrics";
 import { getSprintNamer } from "./sprint-display";
 import { normalizeCanceledThenDone } from "@/metrics/sprint-scope";
+import { resolveSprintCapacity } from "./capacity-resolver";
+import { activeMembers, getSquadTeam } from "./squad-team";
 import { CYCLE_TIME_END_STATUSES } from "@/config/status-mapping";
 import { UNASSIGNED_ID, peopleAllocation, sprintAllocationHours, type AllocationSub, type ExecPerson } from "@/metrics/sprint-executive";
 
@@ -281,9 +283,14 @@ export async function fetchSprintBurndown(
   // cards = cards do filtro de tipos + subtasks; horas = todos os cards com horas (a conta de horas do time inclui
   // a estimativa dos cards de qualquer tipo) + subtasks. Assim a soma das pessoas sempre fecha com o time.
   const people = opts.includePeople
-    ? listPeople([...(mode === "hours" ? standard : typedCards), ...subs].filter((i) => !isPrior(doneAt(i))), assigneeOf)
+    ? await capacityPeople(squad, sprint, () =>
+        listPeople([...(mode === "hours" ? standard : typedCards), ...subs].filter((i) => !isPrior(doneAt(i))), assigneeOf)
+      )
     : undefined;
-  const person = filterPerson ? personOf(opts.person as string, assigneeOf) : null;
+  // Integrante da capacidade sem itens na sprint: nome vem da lista
+  const person = filterPerson
+    ? people?.find((p) => p.accountId === opts.person) ?? personOf(opts.person as string, assigneeOf)
+    : null;
   const extra = { ...(people ? { people } : {}), person, ...meta };
 
   if (mode === "cards") {
@@ -351,6 +358,34 @@ export async function fetchSprintBurndown(
       };
 
   return { ...calculateSprintBurndown(subs, sprintInfo, asOf, "hours", { windowStartMs, allocationAt }), unestimated, ...extra };
+}
+
+/**
+ * Lista do filtro "Colaborador": SÓ os integrantes apontados na capacidade da sprint escolhida (Central
+ * Administrativa), por nome, com "Sem responsável" por último. Sprint sem configuração por integrante (formato
+ * antigo): integrantes ativos vinculados à squad. Squad sem nenhum integrante vinculado: quem tem itens na sprint.
+ */
+async function capacityPeople(
+  squad: SquadConfig,
+  sprint: SprintData,
+  fromItems: () => ExecPerson[]
+): Promise<ExecPerson[]> {
+  let members: ExecPerson[] = [];
+  try {
+    const state = sprint.state === "active" ? "active" : "closed";
+    const cap = await resolveSprintCapacity(squad, { id: sprint.id, name: sprint.name, state, startDate: sprint.startDate, endDate: sprint.endDate }, { materialize: false });
+    members = cap.members.map((m) => ({ accountId: m.accountId, name: m.name, avatarUrl: m.avatarUrl }));
+    if (members.length === 0) {
+      members = activeMembers(await getSquadTeam(squad.slug)).map((m) => ({ accountId: m.accountId, name: m.name, avatarUrl: m.avatarUrl }));
+    }
+  } catch (error) {
+    console.error(`[burndown] Falha ao ler os integrantes da capacidade de ${squad.slug}/${sprint.id}:`, error);
+  }
+  if (members.length === 0) return fromItems();
+  return [
+    ...members.sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
+    { accountId: UNASSIGNED_ID, name: "Sem responsável" },
+  ];
 }
 
 /** Pessoas dos itens, por nome; "Sem responsável" por último. */

@@ -94,17 +94,19 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
 
   const wrap = embedded ? "flex flex-1 flex-col justify-center" : "theme-section flex flex-col";
   const badge = data?.sprintState === "closed" ? `Encerrada em ${fmtDate(data.sprint.endDate)}` : "Tempo real";
-  const selectCls = "theme-input max-w-[200px] rounded-md py-0.5 text-[11px]";
+  // Largura pelo conteúdo, sem passar do card (o bloco de controles quebra linha em vez de vazar)
+  const selectCls = "theme-input min-w-0 max-w-full truncate rounded-md py-0.5 text-[11px]";
+  const labelCls = "flex min-w-0 max-w-full items-center gap-1.5 text-[11px] font-semibold t-secondary";
 
   const header = (
-    <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-      <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <h3 className="min-w-0 text-[11px] font-bold uppercase tracking-wide t-secondary">
         Burndown{data ? ` — ${data.sprint.name}` : " da sprint"}
         {data?.person && <span className="normal-case" style={{ color: "var(--ds-color-content-title)" }}> · {data.person.name}</span>}
       </h3>
-      <div className="flex shrink-0 flex-wrap items-center gap-3">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2">
         {options.length > 1 && (
-          <label className="flex items-center gap-1.5 text-[11px] font-semibold t-secondary">
+          <label className={labelCls}>
             Sprint
             <select
               value={String(sprintId ?? data?.sprint.id ?? "")}
@@ -125,7 +127,7 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
           </label>
         )}
         {canFilterPeople && (
-          <label className="flex items-center gap-1.5 text-[11px] font-semibold t-secondary">
+          <label className={labelCls}>
             Colaborador
             <select
               value={person ?? ""}
