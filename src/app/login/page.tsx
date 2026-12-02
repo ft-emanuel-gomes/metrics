@@ -29,21 +29,6 @@ export default function LoginPage() {
     error ? ERROR_MESSAGES[error] || "Erro desconhecido." : ""
   );
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [forgotten, setForgotten] = useState(false);
-
-  async function handleForgetDevice() {
-    try {
-      await fetch("/api/auth/logout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ forget: true }),
-      });
-      setForgotten(true);
-    } catch {
-      setStatus("error");
-      setErrorMessage("Falha na conexão com o servidor.");
-    }
-  }
 
   // Se sessão expirou, tentar refresh silencioso (mesmo usuário)
   useEffect(() => {
@@ -174,17 +159,6 @@ export default function LoginPage() {
 
         <p className="mt-4 text-center text-[11px]" style={{ color: "var(--text-muted)" }}>
           Acesso restrito a colaboradores Monte Bravo.
-        </p>
-
-        {/* Computador compartilhado: o próximo login passa pela Atlassian */}
-        <p className="mt-2 text-center text-[11px]" style={{ color: "var(--text-muted)" }}>
-          {forgotten ? (
-            "Este aparelho foi esquecido. O próximo login passa pela Atlassian."
-          ) : (
-            <button type="button" onClick={handleForgetDevice} className="underline">
-              Computador compartilhado? Esquecer este aparelho
-            </button>
-          )}
         </p>
       </div>
     </main>
