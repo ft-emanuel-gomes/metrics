@@ -120,8 +120,8 @@ export type SizeReading = "dentro" | "acima" | "quebrar";
 
 export interface SizeComparisonRow {
   size: TShirtSize;
-  /** Média das últimas sprints concluídas (arredondada) */
-  average: number;
+  /** Mediana das últimas sprints concluídas */
+  median: number;
   /** Cards desse tamanho no compromisso (backlog da próxima sprint) */
   next: number;
   reading: SizeReading;
@@ -130,19 +130,26 @@ export interface SizeComparisonRow {
 /**
  * Histórico × compromisso (Backlog estimado), por tamanho:
  * - GG no compromisso = "Quebrar antes", independente do histórico (ideal quebrar antes de entrar na sprint);
- * - P, M e G acima da média das últimas sprints = "Acima do histórico"; até a média = "Dentro do histórico".
+ * - P, M e G acima da MEDIANA das últimas sprints = "Acima do histórico"; até a mediana = "Dentro do histórico".
  * Sinaliza antes de o time se comprometer com algo muito fora do que costuma entregar.
  */
-export function compareWithHistory(average: Record<TShirtSize, number>, next: TShirtCounts): SizeComparisonRow[] {
+export function compareWithHistory(median: Record<TShirtSize, number>, next: TShirtCounts): SizeComparisonRow[] {
   return TSHIRT_SIZES.map((size) => {
-    const reading: SizeReading = size === "GG" ? (next.GG > 0 ? "quebrar" : "dentro") : next[size] > average[size] ? "acima" : "dentro";
-    return { size, average: average[size], next: next[size], reading };
+    const reading: SizeReading = size === "GG" ? (next.GG > 0 ? "quebrar" : "dentro") : next[size] > median[size] ? "acima" : "dentro";
+    return { size, median: median[size], next: next[size], reading };
   });
 }
 
-/** Média por sprint de cada tamanho, arredondada (ex.: 6 · 3 · 1). */
-export function averageSizes(perSprint: TShirtCounts[]): Record<TShirtSize, number> {
-  const n = perSprint.length || 1;
-  const avg = (s: TShirtSize) => Math.round(perSprint.reduce((acc, c) => acc + c[s], 0) / n);
-  return { P: avg("P"), M: avg("M"), G: avg("G"), GG: avg("GG") };
+/**
+ * Mediana por sprint de cada tamanho (regra de negócio: mediana, não média, para uma sprint fora da curva não
+ * puxar o histórico). Com 3 sprints = o valor do meio; com quantidade par = média dos dois do meio, arredondada.
+ */
+export function medianSizes(perSprint: TShirtCounts[]): Record<TShirtSize, number> {
+  const med = (s: TShirtSize) => {
+    const v = perSprint.map((c) => c[s]).sort((a, b) => a - b);
+    if (v.length === 0) return 0;
+    const mid = Math.floor(v.length / 2);
+    return v.length % 2 ? v[mid] : Math.round((v[mid - 1] + v[mid]) / 2);
+  };
+  return { P: med("P"), M: med("M"), G: med("G"), GG: med("GG") };
 }

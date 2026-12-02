@@ -148,7 +148,7 @@ const READING: Record<SizeReading, { text: string; color: string }> = {
 };
 
 /**
- * Histórico × compromisso (Backlog estimado): média das 3 últimas sprints concluídas × próxima sprint, por
+ * Histórico × compromisso (Backlog estimado): mediana das 3 últimas sprints concluídas × próxima sprint, por
  * tamanho, com a leitura. Sinaliza antes de o time se comprometer com algo muito fora do que costuma entregar.
  */
 export function SizeComparisonTable({ comparison }: { comparison: { sprints: string[]; rows: SizeComparisonRow[] } }) {
@@ -162,7 +162,7 @@ export function SizeComparisonTable({ comparison }: { comparison: { sprints: str
         <thead>
           <tr className="text-left text-[10px] uppercase tracking-wide t-muted">
             <th className="py-1.5 pr-2 font-semibold">Tamanho</th>
-            <th className="py-1.5 pr-2 font-semibold" title={comparison.sprints.join(", ")}>Média das {comparison.sprints.length} últimas sprints</th>
+            <th className="py-1.5 pr-2 font-semibold" title={`Mediana de ${comparison.sprints.join(", ")}`}>{comparison.sprints.length} últimas sprints</th>
             <th className="py-1.5 pr-2 font-semibold">Próxima sprint</th>
             <th className="py-1.5 font-semibold">Leitura</th>
           </tr>
@@ -171,7 +171,7 @@ export function SizeComparisonTable({ comparison }: { comparison: { sprints: str
           {comparison.rows.map((r) => (
             <tr key={r.size} className="border-t" style={{ borderColor: "var(--ds-color-container-divider-card)" }}>
               <td className="py-1.5 pr-2"><SizeBadge size={r.size} /></td>
-              <td className="py-1.5 pr-2" style={{ color: "var(--ds-color-content-title)" }}>{r.average}</td>
+              <td className="py-1.5 pr-2" style={{ color: "var(--ds-color-content-title)" }}>{r.median}</td>
               <td className="py-1.5 pr-2" style={{ color: "var(--ds-color-content-title)" }}>{r.next}</td>
               <td className="py-1.5">
                 <span className="inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold" style={{ borderColor: READING[r.reading].color, color: READING[r.reading].color }}>
@@ -185,7 +185,7 @@ export function SizeComparisonTable({ comparison }: { comparison: { sprints: str
       <p className="mt-2 text-[11px] t-muted">
         {outside.length === 0
           ? `O backlog está dentro do que a squad entregou em ${comparison.sprints.join(", ")}.`
-          : `Média de ${comparison.sprints.join(", ")} (cards concluídos, arredondada). Acima do histórico: mais cards desse tamanho do que a squad costuma entregar. GG: ideal quebrar antes de entrar na sprint.`}
+          : `Mediana de ${comparison.sprints.join(", ")} (cards concluídos). Acima do histórico: mais cards desse tamanho do que a squad costuma entregar. GG: ideal quebrar antes de entrar na sprint.`}
       </p>
     </div>
   );

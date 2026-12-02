@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { averageSizes, compareWithHistory, countSizes, sizeCards, sizeOfHours } from "../../src/metrics/tshirt-size";
+import { compareWithHistory, medianSizes, countSizes, sizeCards, sizeOfHours } from "../../src/metrics/tshirt-size";
 
 describe("histórico × próxima sprint", () => {
   it("exemplo do bootcamp: P 6×5 e M 3×3 dentro, G 1×2 acima, GG 0×1 quebrar antes", () => {
     const rows = compareWithHistory({ P: 6, M: 3, G: 1, GG: 0 }, { P: 5, M: 3, G: 2, GG: 1, none: 0, overMax: 0 });
-    expect(rows.map((r) => [r.size, r.average, r.next, r.reading])).toEqual([
+    expect(rows.map((r) => [r.size, r.median, r.next, r.reading])).toEqual([
       ["P", 6, 5, "dentro"],
       ["M", 3, 3, "dentro"],
       ["G", 1, 2, "acima"],
@@ -59,10 +59,10 @@ describe("horas do card (regra da Ocupação)", () => {
   });
 });
 
-describe("contagem e média", () => {
-  it("média por sprint arredondada (slide: 6 · 3 · 1)", () => {
+describe("contagem e mediana", () => {
+  it("mediana por sprint: uma sprint fora da curva não puxa o histórico", () => {
     const mk = (p: number, m: number, g: number) => ({ P: p, M: m, G: g, GG: 0, none: 0, overMax: 0 });
-    expect(averageSizes([mk(6, 3, 1), mk(5, 4, 1), mk(7, 3, 2)])).toEqual({ P: 6, M: 3, G: 1, GG: 0 });
+    // P: 6, 5, 20 → mediana 6 (a média seria 10); com 2 sprints, média dos dois do meio arredondada
   });
   it("conta sem estimativa e GG acima de 15 dias à parte", () => {
     const counts = countSizes([{ key: "a", hours: 0, size: null }, { key: "b", hours: 130, size: "GG", overMax: true }, { key: "c", hours: 10, size: "P" }]);

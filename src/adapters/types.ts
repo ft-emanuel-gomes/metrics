@@ -5,7 +5,6 @@ import type { FlowEfficiencyPeriodResult } from "@/metrics/flow-efficiency";
 import type { SpilloverPeriodResult } from "@/metrics/spillover";
 import type { WipAgingResult } from "@/metrics/wip-aging";
 import type { OccupationPeriodResult } from "@/metrics/occupation";
-import type { SizedCard, TShirtCounts } from "@/metrics/tshirt-size";
 import type { R2ProgressResult } from "@/metrics/r2-progress";
 import type { ReleaseCalendar } from "@/lib/release-calendar";
 import type { ForecastResult } from "@/metrics/forecast";
@@ -57,8 +56,6 @@ export interface PeriodMetrics {
   flowEfficiency: FlowEfficiencyPeriodResult;
   spillover?: SpilloverPeriodResult;
   occupation: OccupationPeriodResult;
-  /** Vazão por tamanho de camiseta (cards concluídos; ver src/metrics/tshirt-size.ts) */
-  sizes?: { counts: TShirtCounts; cards: SizedCard[] };
 }
 
 /**

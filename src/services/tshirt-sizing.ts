@@ -4,7 +4,7 @@
  * sprint anterior), não só o que sobrou para esta sprint. Regra em src/metrics/tshirt-size.ts.
  */
 import type { SquadConfig } from "@/config/squads";
-import { averageSizes, countSizes, sizeCards, type SizedCard, type TShirtCounts, type TShirtSize } from "@/metrics/tshirt-size";
+import { countSizes, medianSizes, sizeCards, type SizedCard, type TShirtCounts, type TShirtSize } from "@/metrics/tshirt-size";
 import { CANCELED, EXCLUDED, SUBTASK_TYPES, hasCanceledParent, searchAll } from "./jira-burndown";
 import { fetchClosedSprints } from "./jira-sprints";
 import { getSprintNamer } from "./sprint-display";
@@ -32,8 +32,8 @@ export const SIZE_HISTORY_SPRINTS = 3;
 export interface SizeHistory {
   /** Sprints usadas, da mais antiga para a mais recente ("Sprint N - RN") */
   sprints: { id: number; name: string; counts: TShirtCounts }[];
-  /** Média por sprint de cada tamanho, arredondada */
-  average: Record<TShirtSize, number>;
+  /** Mediana por sprint de cada tamanho */
+  median: Record<TShirtSize, number>;
 }
 
 /**
@@ -61,7 +61,7 @@ export async function fetchSizeHistory(squad: SquadConfig, typeFilter?: (issueTy
       return { id: s.id, name: name(s.name, s.startDate), counts: countSizes(sized) };
     })
   );
-  return { sprints, average: averageSizes(sprints.map((s) => s.counts)) };
+  return { sprints, median: medianSizes(sprints.map((s) => s.counts)) };
 }
 
 export async function fetchCardSizes(cards: SizingCard[]): Promise<CardSizes> {
