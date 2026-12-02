@@ -3,7 +3,7 @@
 import crypto from "node:crypto";
 import puppeteer from "puppeteer";
 
-const [slug = "assessoria", out = "burndown"] = process.argv.slice(2);
+const [slug = "assessoria", out = "burndown", mode = "cards"] = process.argv.slice(2);
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const now = Math.floor(Date.now() / 1000);
 const head = b64({ alg: "HS256", typ: "JWT" });
@@ -12,12 +12,13 @@ const sig = crypto.createHmac("sha256", process.env.JWT_SECRET).update(`${head}.
 
 const browser = await puppeteer.launch({ headless: true });
 try {
-  for (const width of [1280, 1600]) {
+  for (const width of [1280]) {
     const page = await browser.newPage();
     await page.setViewport({ width, height: 1000 });
     await page.setCookie({ name: "auth-token", value: `${head}.${body}.${sig}`, domain: "localhost", path: "/" });
     await page.goto(`http://localhost:3000/dashboard/${slug}?view=bordo`, { waitUntil: "networkidle2", timeout: 240000 });
     await page.waitForSelector('select[aria-label="Filtrar o Burndown por colaborador"]', { timeout: 240000 });
+    if (mode === "hours") { await page.click('button[role="switch"]'); await page.waitForFunction(() => document.querySelector('button[role="switch"]')?.getAttribute("aria-checked") === "true"); await new Promise((r) => setTimeout(r, 12000)); }
     await new Promise((r) => setTimeout(r, 4000));
     const card = await page.evaluateHandle(() => {
       const sel = document.querySelector('select[aria-label="Filtrar o Burndown por colaborador"]');

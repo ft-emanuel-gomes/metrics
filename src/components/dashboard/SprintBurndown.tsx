@@ -220,6 +220,9 @@ function SingleSprint({ data, t, fmtV, unitWord, isHours }: ViewProps & { data: 
   // Sprint recém-iniciada: o ponto atual quase coincide com o início; mostra só o rótulo/ponto do início
   const showLast = lastRealIdx > 0 && data.rows[lastRealIdx].x - data.rows[0].x > 0.4;
   const isMarked = (i?: number) => i === 0 || (showLast && i === lastRealIdx);
+  // Posição do rótulo do ponto inicial (desenhado primeiro), para o do ponto atual não ficar em cima dele
+  let firstLabel: { x: number; y: number; width: number } | null = null;
+  const labelWidth = (text: string) => text.length * 7.8; // 13px, peso 600
   const maxY = Math.max(data.committed + data.added, ...data.rows.map((r) => r.remaining ?? 0), 1);
   // Ticks muito próximos do início/fim saem do eixo para não sobrepor os rótulos "Início" e "Fim"
   const ticks = [0, ...data.dayTicks.filter((d) => d.x > 2 && d.x < data.totalDays - 1.6).map((d) => d.x), data.totalDays];
@@ -336,15 +339,24 @@ function SingleSprint({ data, t, fmtV, unitWord, isHours }: ViewProps & { data: 
                   <g key={`d-${p.index}`} />
                 )
               }
-              label={(p: { x?: number; y?: number; value?: number | null; index?: number }) =>
-                isMarked(p.index) ? (
-                  <text key={`l-${p.index}`} x={p.x} y={(p.y ?? 0) - 12} textAnchor={p.index === 0 ? "start" : "middle"} fill={t.title} fontSize={13} fontWeight={600}>
-                    {p.value === null || p.value === undefined ? "" : fmtV(p.value)}
-                  </text>
+              label={(p: { x?: number; y?: number; value?: number | null; index?: number }) => {
+                if (!isMarked(p.index)) return <g key={`l-${p.index}`} />;
+                const text = p.value === null || p.value === undefined ? "" : fmtV(p.value);
+                const x = p.x ?? 0, y = p.y ?? 0;
+                if (p.index === 0) {
+                  firstLabel = { x, y, width: labelWidth(text) };
+                  return <text key={`l-${p.index}`} x={x} y={y - 12} textAnchor="start" fill={t.title} fontSize={13} fontWeight={600}>{text}</text>;
+                }
+                // Perto do ponto inicial (pouca queima no começo da sprint): o rótulo acima encostaria no do início,
+                // então vai para a direita da bolinha
+                const w = labelWidth(text);
+                const collides = !!firstLabel && Math.abs(y - firstLabel.y) < 30 && x - w / 2 < firstLabel.x + firstLabel.width + 6;
+                return collides ? (
+                  <text key={`l-${p.index}`} x={x + 10} y={y + 4} textAnchor="start" fill={t.title} fontSize={13} fontWeight={600}>{text}</text>
                 ) : (
-                  <g key={`l-${p.index}`} />
-                )
-              }
+                  <text key={`l-${p.index}`} x={x} y={y - 12} textAnchor="middle" fill={t.title} fontSize={13} fontWeight={600}>{text}</text>
+                );
+              }}
             />
           </ComposedChart>
         </ResponsiveContainer>
