@@ -147,7 +147,7 @@ export default function BacklogEstimateView({ squadSlug, issueType, title, toggl
       {/* Backlog por tamanho de camiseta: o que a próxima sprint vai comprometer */}
       {data.sizes && <CommittedSizes sizes={data.sizes} title={`Backlog da ${data.nextSprint.name}`} />}
       {/* Histórico × compromisso: sinaliza o que está fora do que a squad costuma entregar */}
-      {data.sizeComparison && <SizeComparisonTable comparison={data.sizeComparison} />}
+      {data.sizeComparison && data.sizes?.cards.length > 0 && <SizeComparisonTable comparison={data.sizeComparison} />}
     </section>
   );
 }
