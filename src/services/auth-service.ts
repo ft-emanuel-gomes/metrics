@@ -2,8 +2,8 @@
  * Auth Service — Autenticação via Jira Cloud.
  *
  * Fluxo:
- * 1. Usuário informa email corporativo
- * 2. Sistema valida se o email existe como usuário ativo no Jira
+ * 1. Identidade provada na Atlassian (OAuth, ou aparelho já autenticado: ver device-login.ts)
+ * 2. Sistema valida o accountId como usuário ativo no Jira
  * 3. Busca permissões de projeto (roles) do usuário
  * 4. Gera JWT com payload de acesso
  *
@@ -91,28 +91,6 @@ export async function validateUserByAccountId(accountId: string, email?: string)
     return null;
   }
   if (!user || !isActiveAtlassian(user)) return null;
-  return buildAuthUser(user, email);
-}
-
-/**
- * Valida email contra o Jira e retorna o usuário se encontrado e ativo.
- * Usado só no login por e-mail (antes do OAuth). No callback do OAuth e na renovação da sessão,
- * a identidade vem do accountId (validateUserByAccountId).
- */
-export async function validateUserByEmail(email: string): Promise<AuthUser | null> {
-  const users = await getJiraClient().get<JiraUser[]>(
-    "/rest/api/3/user/search",
-    { query: email, maxResults: "10", includeInactive: "false" }
-  );
-
-  const active = users.filter(isActiveAtlassian);
-  // 1º: e-mail exato. 2º: e-mail oculto no Jira (privacidade), só se a busca trouxer UM único candidato;
-  // com mais de um, não dá para saber quem é, então não escolhe ninguém.
-  const exact = active.find((u) => u.emailAddress?.toLowerCase() === email.toLowerCase());
-  const hidden = active.filter((u) => !u.emailAddress);
-  const user = exact ?? (hidden.length === 1 ? hidden[0] : undefined);
-
-  if (!user) return null;
   return buildAuthUser(user, email);
 }
 
