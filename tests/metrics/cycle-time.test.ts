@@ -72,7 +72,7 @@ describe("calculateIssueCycleTime", () => {
     expect(result!.days).toBe(14); // 1 Jun → 15 Jun = 14 dias (usa última conclusão)
   });
 
-  it("usa PRIMEIRA transição para To Do (ponto de partida)", () => {
+  it("volta para antes do fluxo ZERA: conta da próxima entrada em To Do (mesma regra do WIP Aging)", () => {
     const transitions: StatusTransition[] = [
       { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "To Do" },
       // Volta pro backlog e depois To Do de novo
@@ -82,7 +82,37 @@ describe("calculateIssueCycleTime", () => {
     ];
     const result = calculateIssueCycleTime("CT-60", transitions);
     expect(result).not.toBeNull();
-    expect(result!.days).toBe(9); // 1 Jun → 10 Jun (usa PRIMEIRA entrada em To Do)
+    expect(result!.days).toBe(5); // 5 Jun → 10 Jun (a primeira entrada saiu do fluxo)
+  });
+
+  it("RF-1401: To Do 28/10 → Selected for Development 10/11 → To Do 11/11 conta de 11/11", () => {
+    const transitions: StatusTransition[] = [
+      { timestamp: "2026-10-28T13:00:00Z", fromStatus: "Selected for Development", toStatus: "To Do" },
+      { timestamp: "2026-11-10T13:00:00Z", fromStatus: "To Do", toStatus: "Selected for Development" },
+      { timestamp: "2026-11-11T13:00:00Z", fromStatus: "Selected for Development", toStatus: "To Do" },
+      { timestamp: "2026-11-12T13:00:00Z", fromStatus: "To Do", toStatus: "In Progress" },
+      { timestamp: "2026-11-24T13:00:00Z", fromStatus: "In Progress", toStatus: "Concluído" },
+    ];
+    expect(calculateIssueCycleTime("RF-1401", transitions)!.startDate).toBe("2026-11-11T13:00:00Z");
+  });
+
+  it("sem volta para antes do fluxo, vale a PRIMEIRA entrada em To Do (idas e vindas dentro do fluxo não zeram)", () => {
+    const transitions: StatusTransition[] = [
+      { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Selected for Development", toStatus: "To Do" },
+      { timestamp: "2026-06-02T10:00:00Z", fromStatus: "To Do", toStatus: "In Progress" },
+      { timestamp: "2026-06-03T10:00:00Z", fromStatus: "In Progress", toStatus: "To Do" },
+      { timestamp: "2026-06-04T10:00:00Z", fromStatus: "To Do", toStatus: "In Progress" },
+      { timestamp: "2026-06-10T10:00:00Z", fromStatus: "In Progress", toStatus: "Concluído" },
+    ];
+    expect(calculateIssueCycleTime("CT-61", transitions)!.days).toBe(9);
+  });
+
+  it("volta para antes do fluxo DEPOIS da conclusão não mexe no início daquela conclusão", () => {
+    const transitions: StatusTransition[] = [
+      { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "To Do" },
+      { timestamp: "2026-06-10T10:00:00Z", fromStatus: "To Do", toStatus: "Concluído" },
+    ];
+    expect(calculateIssueCycleTime("CT-62", transitions)!.days).toBe(9);
   });
 });
 
