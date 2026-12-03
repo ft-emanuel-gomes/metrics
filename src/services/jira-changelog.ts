@@ -30,6 +30,73 @@ interface JiraChangelogEntry {
   }[];
 }
 
+/** Histórico do changelog como o Jira devolve (inline na busca ou em /issue/{key}/changelog). */
+export interface ChangelogHistory {
+  created: string;
+  items: { field: string; fromString?: string | null; toString?: string | null; from?: string | null; to?: string | null }[];
+}
+
+/**
+ * O changelog inline da busca veio incompleto? A busca /rest/api/3/search/jql devolve no máximo 40 históricos por
+ * issue (os mais recentes), com `total` = quantos existem. Card com mais de 40 alterações (de qualquer campo) perde o
+ * começo do fluxo (ex.: a entrada em To Do), o que tira ou encurta o Cycle Time. Regra: completar sempre que
+ * total > históricos recebidos; sem `total`, quando veio o máximo da página.
+ */
+export function isChangelogTruncated(cl: { histories?: unknown[]; total?: number; maxResults?: number } | null | undefined): boolean {
+  const n = cl?.histories?.length ?? 0;
+  if (!cl || n === 0) return false;
+  if (typeof cl.total === "number") return cl.total > n;
+  return typeof cl.maxResults === "number" && n >= cl.maxResults;
+}
+
+/** Cache curto do changelog completo: a sprint vigente muda a qualquer hora (tempo real com folga de 2 min). */
+const FULL_HISTORY_TTL = 120;
+/** Paralelismo máximo de chamadas de changelog (regra da integração Jira) */
+const CHANGELOG_PARALLEL = 5;
+
+/** Todos os históricos de uma issue (paginado, todos os campos), mais antigo primeiro. */
+export async function fetchFullHistories(issueKey: string): Promise<ChangelogHistory[]> {
+  const cache = getCacheManager();
+  const cacheKey = `histories:${issueKey}`;
+  const cached = cache.get<ChangelogHistory[]>(cacheKey);
+  if (cached) return cached;
+  const client = getJiraClient();
+  const all: ChangelogHistory[] = [];
+  let startAt = 0;
+  let total = 0;
+  do {
+    const res = await client.get<{ startAt: number; maxResults: number; total: number; values: ChangelogHistory[] }>(
+      `/rest/api/3/issue/${issueKey}/changelog`,
+      { startAt: String(startAt), maxResults: "100" }
+    );
+    all.push(...res.values);
+    total = res.total;
+    if (res.values.length === 0) break;
+    startAt += res.values.length;
+  } while (startAt < total);
+  all.sort((a, b) => new Date(a.created).getTime() - new Date(b.created).getTime());
+  cache.set(cacheKey, all, FULL_HISTORY_TTL);
+  return all;
+}
+
+/**
+ * Completa, no próprio objeto, o changelog inline das issues que vieram com o histórico cortado
+ * (isChangelogTruncated). Até 5 chamadas em paralelo. Usado por todas as buscas com expand=changelog.
+ */
+export async function completeTruncatedChangelogs<T extends { key: string; changelog?: { histories: ChangelogHistory[]; total?: number; maxResults?: number } }>(
+  issues: T[]
+): Promise<void> {
+  const cut = issues.filter((i) => isChangelogTruncated(i.changelog));
+  for (let i = 0; i < cut.length; i += CHANGELOG_PARALLEL) {
+    await Promise.all(
+      cut.slice(i, i + CHANGELOG_PARALLEL).map(async (issue) => {
+        const histories = await fetchFullHistories(issue.key);
+        issue.changelog = { histories, total: histories.length, maxResults: histories.length };
+      })
+    );
+  }
+}
+
 /**
  * Busca o changelog de uma issue e retorna apenas as transições de status.
  * Resultado é cacheado por 1 hora (changelogs mudam raramente para issues concluídas).

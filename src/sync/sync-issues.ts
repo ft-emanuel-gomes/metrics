@@ -70,8 +70,6 @@ const SYNC_FIELDS = [
   "fixVersions",
 ];
 
-/** Threshold above which inline changelog is incomplete — use individual endpoint */
-const CHANGELOG_INLINE_LIMIT = 100;
 
 /** Janela de retenção de dados em dias (3 meses) */
 const DATA_RETENTION_DAYS = 90;
@@ -312,12 +310,8 @@ async function persistIssueWithChangelog(
   // Extract changelog events — use inline if available and not truncated
   let events = extractChangelogFromInline(raw);
 
-  // Fallback: if inline changelog is truncated (>= 100 entries), fetch individually
-  if (
-    raw.changelog &&
-    raw.changelog.total >= CHANGELOG_INLINE_LIMIT &&
-    raw.changelog.histories.length < raw.changelog.total
-  ) {
+  // Fallback: the search returns at most 40 histories per issue; fetch the full changelog whenever it is cut
+  if (raw.changelog && raw.changelog.histories.length < raw.changelog.total) {
     events = await fetchFullChangelog(raw.key);
   }
 

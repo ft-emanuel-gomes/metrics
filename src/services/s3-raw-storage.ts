@@ -51,7 +51,8 @@ export interface RawPeriodData {
 
 /** Regra atual dos concluídos da sprint: janela da sprint (sem limite de horas) e cada card numa sprint só. */
 // v2: Transbordo e Qualidade na mesma regra; cancelado por engano e depois concluído na última sprint em que esteve
-export const COMPLETED_RULE = "sprint-window-v2";
+// v3: changelog completo (a busca do Jira corta em 40 históricos e tirava a entrada em To Do do Cycle Time)
+export const COMPLETED_RULE = "sprint-window-v3";
 
 /** WIP Aging raw — issues atualmente no fluxo com changelogs */
 export interface RawWipData {

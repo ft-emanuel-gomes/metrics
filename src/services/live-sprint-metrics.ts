@@ -2,7 +2,7 @@ import type { SquadConfig } from "@/config/squads";
 import { getJiraClient } from "./jira-client";
 import { fetchActiveSprint, fetchAllSprints, type SprintData } from "./jira-sprints";
 import { getSprintNamer } from "./sprint-display";
-import { fetchChangelog, type StatusTransition } from "./jira-changelog";
+import { completeTruncatedChangelogs, type ChangelogHistory, type StatusTransition } from "./jira-changelog";
 import { fetchSprintScopedCompleted, type JiraIssueWithChangelog } from "./jira-search";
 import { usesSprintScopedRule, windowStartFromCloses } from "@/metrics/sprint-scope";
 import { calculateCycleTimeP85 } from "@/metrics/cycle-time";
@@ -26,7 +26,7 @@ export interface LiveSprintMetrics {
 interface RawIssue {
   key: string;
   fields: { summary: string; issuetype: { name: string }; status: { name: string }; created: string; resolutiondate?: string };
-  changelog?: { histories: { created: string; items: { field: string; fromString: string | null; toString: string | null }[] }[] };
+  changelog?: { histories: ChangelogHistory[]; total?: number; maxResults?: number };
 }
 
 /** Data/hora no formato do JQL ("yyyy-MM-dd HH:mm"), no fuso de Brasília. */
@@ -131,6 +131,8 @@ export async function fetchLiveSprintMetrics(
     raw.push(...res.issues);
     nextPageToken = res.isLast ? undefined : res.nextPageToken;
   } while (nextPageToken);
+  // A busca devolve no máximo 40 históricos por issue: completa os cortados
+  await completeTruncatedChangelogs(raw);
 
   const issues: JiraIssueWithChangelog[] = [];
   for (const r of raw) {
@@ -143,8 +145,6 @@ export async function fetchLiveSprintMetrics(
         .filter((i) => i.field === "status" && i.fromString && i.toString)
         .map((i) => ({ timestamp: h.created, fromStatus: i.fromString as string, toStatus: i.toString as string }))
     );
-    // Changelog inline pode vir truncado (100 históricos): busca o completo
-    if (histories.length >= 100) transitions = await fetchChangelog(r.key);
     transitions.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
     // Concluído DEPOIS do início da janela (o JQL trabalha em minutos; o changelog tem a hora exata)
     const doneAt = lastDoneAt(transitions);

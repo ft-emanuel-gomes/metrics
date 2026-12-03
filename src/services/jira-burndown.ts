@@ -1,7 +1,7 @@
 import { getJiraClient } from "./jira-client";
 import type { SquadConfig } from "@/config/squads";
 import { fetchActiveSprint, fetchClosedSprints, type SprintData } from "./jira-sprints";
-import { fetchChangelog } from "./jira-changelog";
+import { completeTruncatedChangelogs } from "./jira-changelog";
 import { calculateSprintBurndown, doneAt, type BurndownIssue, type SprintBurndownResult } from "@/metrics/sprint-burndown";
 import { resolveWindowStartMs } from "./live-sprint-metrics";
 import { getSprintNamer } from "./sprint-display";
@@ -79,6 +79,8 @@ export async function searchAll(jql: string, fields: string[], withChangelog = t
     raw.push(...res.issues);
     nextPageToken = res.isLast ? undefined : res.nextPageToken;
   } while (nextPageToken);
+  // A busca devolve no máximo 40 históricos por issue: completa os cortados (status E campo Sprint)
+  if (withChangelog) await completeTruncatedChangelogs(raw);
   return raw;
 }
 
@@ -90,8 +92,6 @@ export async function readHistory(r: RawSearchIssue, sprintId: number) {
       .filter((i) => i.field === "status" && i.fromString && i.toString)
       .map((i) => ({ timestamp: h.created, fromStatus: i.fromString as string, toStatus: i.toString as string }))
   );
-  // Changelog inline pode vir truncado (100 históricos): buscar o completo só das transições de status
-  if (histories.length >= 100) transitions = await fetchChangelog(r.key);
   transitions.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
   // Cancelado por engano e depois concluído: a conclusão vale no momento do cancelamento (mesma regra da Vazão)
   if (CYCLE_TIME_END_STATUSES.has(r.fields.status.name)) transitions = normalizeCanceledThenDone(transitions).transitions;
