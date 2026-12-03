@@ -7,7 +7,8 @@
  * - Iniciativa: entra se tiver pelo menos um Épico ou Feature na release (Iniciativas não têm fixVersion no Jira);
  *   conta como concluída quando TODOS os itens dela na release estiverem concluídos.
  * - Cancelado/Rejeitado ficam fora da conta.
- * - Avanço = itens concluídos ÷ itens priorizados (Iniciativas + Épicos + Features), cada um vale 1.
+ * - Avanço (regra de 04/12/2026) = SÓ as Features: Features do domínio na release concluídas ÷ Features do domínio na
+ *   release. Iniciativas e Épicos continuam contados em byType (informativo), mas não entram no percentual.
  */
 
 export type HierarchyType = "feature" | "epic" | "initiative" | "domain" | "other";
@@ -96,8 +97,8 @@ export function buildDomainCommitments(items: ReleaseItem[], nodes: Map<string, 
     if (ini.done) c.byType.initiative.done++;
   }
   for (const c of out.values()) {
-    c.total = c.byType.initiative.total + c.byType.epic.total + c.byType.feature.total;
-    c.done = c.byType.initiative.done + c.byType.epic.done + c.byType.feature.done;
+    c.total = c.byType.feature.total;
+    c.done = c.byType.feature.done;
     c.pct = c.total > 0 ? Math.round((c.done / c.total) * 100) : 0;
   }
   return out;

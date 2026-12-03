@@ -312,7 +312,7 @@ function groupByDomain(features: ExecFeature[]): DomainGroupData[] {
 
 /**
  * Grupo do domínio: nome do domínio e Compromisso da Release uma vez, à esquerda; as Features do domínio ao lado.
- * Compromisso da Release = itens priorizados na release vigente (Iniciativas, Épicos e Features da squad) concluídos.
+ * Compromisso da Release = Features do domínio na release vigente (da squad) concluídas ÷ total delas.
  */
 function DomainGroup({
   group,
@@ -327,9 +327,9 @@ function DomainGroup({
   openKeys: Set<string>;
   toggle: (key: string) => void;
 }) {
-  const detail = commitment
-    ? `${releaseName ?? "Release vigente"}: Iniciativas ${commitment.byType.initiative.done}/${commitment.byType.initiative.total} · Épicos ${commitment.byType.epic.done}/${commitment.byType.epic.total} · Features ${commitment.byType.feature.done}/${commitment.byType.feature.total} concluídos`
-    : "Nenhum item deste domínio priorizado na release vigente";
+  const detail = commitment && commitment.total > 0
+    ? `${releaseName ?? "Release vigente"}: ${commitment.done} de ${commitment.total} Features do domínio concluídas`
+    : "Nenhuma Feature deste domínio na release vigente";
   return (
     <div className={`grid ${DOMAIN_COLS}`} style={{ borderTop: BORDER }}>
       <div className="px-3 py-2.5 text-[12px] font-semibold leading-snug" style={{ color: "var(--ds-color-content-title)", borderRight: BORDER }}>
@@ -345,16 +345,16 @@ function DomainGroup({
         )}
       </div>
       <div className="px-3 py-2.5" style={{ borderRight: BORDER }} title={detail}>
-        {commitment ? (
+        {commitment && commitment.total > 0 ? (
           <>
             <div className="flex items-center gap-2">
               <span className="w-9 shrink-0 text-right text-[11px] font-semibold tabular-nums" style={{ color: "var(--ds-color-content-title)" }}>{commitment.pct}%</span>
               <div className="min-w-0 flex-1"><Bar pct={commitment.pct} height={5} /></div>
             </div>
-            <p className="mt-1 text-[10px] t-muted">{commitment.done} de {commitment.total} itens concluídos</p>
+            <p className="mt-1 text-[10px] t-muted">{commitment.done} de {commitment.total} Features concluídas</p>
           </>
         ) : (
-          <p className="text-[10px] t-muted">{group.key === NO_DOMAIN ? "—" : "Sem itens na release"}</p>
+          <p className="text-[10px] t-muted">{group.key === NO_DOMAIN ? "—" : "Sem Features na release"}</p>
         )}
       </div>
       <ul className="min-w-0">

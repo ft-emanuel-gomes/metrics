@@ -31,7 +31,8 @@ describe("Compromisso da Release por domínio", () => {
       nodes
     ).get("DM-142")!;
     expect(c.byType).toEqual({ initiative: { total: 2, done: 1 }, epic: { total: 1, done: 0 }, feature: { total: 3, done: 3 } });
-    expect([c.total, c.done, c.pct]).toEqual([6, 4, 67]);
+    // Percentual só pelas Features da release: 3 de 3 concluídas
+    expect([c.total, c.done, c.pct]).toEqual([3, 3, 100]);
   });
 
   it("cancelado/rejeitado fica fora; domínio sem item na release não aparece", () => {
