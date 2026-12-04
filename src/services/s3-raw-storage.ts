@@ -203,6 +203,16 @@ export async function loadRawR2(slug: string): Promise<RawR2Data | null> {
   return getJson<RawR2Data>(`raw/${slug}/r2.json`);
 }
 
+/** Salva o snapshot de uma release encerrada (raw/{slug}/release-snapshots/{releaseKey}.json) */
+export async function saveRawReleaseSnapshot(slug: string, releaseKey: string, data: unknown): Promise<void> {
+  await putJson(`raw/${slug}/release-snapshots/${releaseKey}.json`, data);
+}
+
+/** Carrega o snapshot de uma release encerrada */
+export async function loadRawReleaseSnapshot<T>(slug: string, releaseKey: string): Promise<T | null> {
+  return getJson<T>(`raw/${slug}/release-snapshots/${releaseKey}.json`);
+}
+
 /** Salva metadados */
 export async function saveRawMeta(slug: string, meta: RawSquadMeta): Promise<void> {
   await putJson(`raw/${slug}/meta.json`, meta);

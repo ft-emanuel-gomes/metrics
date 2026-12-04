@@ -1,16 +1,20 @@
-﻿import MbDonut from "./MbDonut";
+import MbDonut from "./MbDonut";
 
 interface ScopeDonutProps {
   done: number;
   inProgress: number;
   pending: number;
+  /** Esteve na release e saiu (outra release ou "Rejeitados") */
+  replanned?: number;
+  /** Status Cancelado/Rejeitado */
+  canceled?: number;
   /** Tamanho em px (quadrado) */
   size?: number;
 }
 
-/** Donut de escopo (Épicos/Features): concluído / em andamento / pendente. O centro mostra o % concluído. */
-export default function ScopeDonut({ done, inProgress, pending, size = 150 }: ScopeDonutProps) {
-  const total = done + inProgress + pending;
+/** Donut de escopo (Épicos/Features): concluído / em andamento / pendente / replanejado / cancelado. O centro mostra o % concluído. */
+export default function ScopeDonut({ done, inProgress, pending, replanned = 0, canceled = 0, size = 150 }: ScopeDonutProps) {
+  const total = done + inProgress + pending + replanned + canceled;
   const donePct = total > 0 ? Math.round((done / total) * 100) : 0;
   return (
     <MbDonut
@@ -20,6 +24,8 @@ export default function ScopeDonut({ done, inProgress, pending, size = 150 }: Sc
         { key: "done", label: "Concluído", value: done, color: "var(--ds-color-content-positive)" },
         { key: "inProgress", label: "Em andamento", value: inProgress, color: "var(--ds-color-content-primary)" },
         { key: "pending", label: "Pendente", value: pending, color: "var(--ds-color-content-disabled)" },
+        { key: "replanned", label: "Replanejado", value: replanned, color: "var(--ds-color-container-border-alert)" },
+        { key: "canceled", label: "Cancelado/Rejeitado", value: canceled, color: "var(--ds-color-content-negative)" },
       ]}
       center={
         <>
@@ -32,3 +38,4 @@ export default function ScopeDonut({ done, inProgress, pending, size = 150 }: Sc
     />
   );
 }
+

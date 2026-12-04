@@ -367,10 +367,13 @@ function DomainGroup({
 }
 
 export default function SprintExecutive({ squadSlug, issueType, releaseProgress }: SprintExecutiveProps) {
+  // Release encerrada escolhida no filtro do Progresso da Release: o selo de bloqueio (sprint vigente) some
+  const [pastRelease, setPastRelease] = useState(false);
+  const onReleaseStateChange = useCallback((s: "active" | "closed") => setPastRelease(s === "closed"), []);
   // Só mostra o progresso da release quando há Épicos ou Features na release ativa
   const hasRelease = !!releaseProgress && releaseProgress.epics.total + releaseProgress.features.total > 0;
   // Progresso da release ativa (Épicos e Features): à direita do resumo, separado por linha vertical
-  const releaseBody = hasRelease && releaseProgress ? <R2Progress r2Progress={releaseProgress} embedded squadSlug={squadSlug} /> : null;
+  const releaseBody = hasRelease && releaseProgress ? <R2Progress r2Progress={releaseProgress} embedded squadSlug={squadSlug} onReleaseStateChange={onReleaseStateChange} /> : null;
   // Sem sprint ativa (ou carregando): a release aparece sozinha, abaixo da mensagem
   const release = releaseBody ? (
     <div className="mt-6">
@@ -442,7 +445,8 @@ export default function SprintExecutive({ squadSlug, issueType, releaseProgress 
     <section className="theme-section" aria-label="Resumo executivo da sprint">
       <div className="mb-4 flex items-start justify-between gap-3">
         {title}
-        {t.features.blocked > 0 ? (
+        {/* Selo de bloqueio é da sprint vigente: some quando o filtro mostra uma release encerrada */}
+        {pastRelease ? null : t.features.blocked > 0 ? (
           <span className="ds-badge ds-badge-negative shrink-0">{t.features.blocked === 1 ? "1 Feature bloqueada" : `${t.features.blocked} Features bloqueadas`}</span>
         ) : t.cards.blocked > 0 ? (
           <span className="ds-badge ds-badge-negative shrink-0">{t.cards.blocked === 1 ? "1 card bloqueado" : `${t.cards.blocked} cards bloqueados`}</span>
