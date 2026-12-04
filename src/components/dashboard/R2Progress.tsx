@@ -24,6 +24,8 @@ interface R2ProgressProps {
   embedded?: boolean;
   /** Com o slug, aparece o filtro de Release (vigente em tempo real, anteriores por snapshot) */
   squadSlug?: string;
+  /** Avisa quem usa o componente se a release exibida é a vigente ou uma encerrada (ex.: esconder o selo de bloqueio da sprint) */
+  onReleaseStateChange?: (state: "active" | "closed") => void;
 }
 
 function plural(n: number, one: string, many: string) {
@@ -75,7 +77,7 @@ function ScopeBlock({ title, item, size = 128 }: { title: string; item: R2ItemCo
  * Progresso da Release em donuts: Épicos e Features separados (não misturados), com o % concluído no cabeçalho.
  * Filtro de Release: a vigente é tempo real; as anteriores vêm do snapshot do último dia da release.
  */
-export default function R2Progress({ r2Progress, embedded = false, squadSlug }: R2ProgressProps) {
+export default function R2Progress({ r2Progress, embedded = false, squadSlug, onReleaseStateChange }: R2ProgressProps) {
   const [releases, setReleases] = useState<ReleaseOptionDto[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [fetched, setFetched] = useState<ReleaseProgressDto | null>(null);
@@ -104,6 +106,10 @@ export default function R2Progress({ r2Progress, embedded = false, squadSlug }: 
 
   // Release vigente: atualiza a cada 2 min (tempo real). Encerrada é snapshot e não muda.
   const activeState = fetched?.state === "active";
+  const releaseState = fetched?.state;
+  useEffect(() => {
+    if (releaseState) onReleaseStateChange?.(releaseState);
+  }, [releaseState, onReleaseStateChange]);
   useEffect(() => {
     if (!squadSlug || !activeState) return;
     const id = setInterval(() => setTick((n) => n + 1), 120_000);
