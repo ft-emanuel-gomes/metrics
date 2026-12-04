@@ -9,6 +9,10 @@ export interface R2ItemCount {
   done: number;
   inProgress: number;
   pending: number;
+  /** Esteve na release e saiu (outra release ou "Rejeitados"). Ausente = dado sem a regra de compromisso. */
+  replanned?: number;
+  /** Status Cancelado/Rejeitado. Ausente = dado sem a regra de compromisso. */
+  canceled?: number;
 }
 
 /**
@@ -25,7 +29,7 @@ export interface R2ProgressResult {
 /**
  * Status que indicam "Em Andamento" para itens R2.
  */
-const IN_PROGRESS_STATUSES = new Set([
+export const IN_PROGRESS_STATUSES = new Set([
   "In Progress",
   "Em Progresso",
   "Em Desenvolvimento",
@@ -99,7 +103,7 @@ export function calculateR2Progress(
  * Gera insight de risco para o progresso R2.
  * Verifica se o ritmo atual é suficiente para atingir o deadline.
  */
-function generateR2RiskInsight(
+export function generateR2RiskInsight(
   features: R2ItemCount,
   deadline: string,
   releaseName: string = "Release"

@@ -14,6 +14,16 @@ export interface PlannedSprint {
   end: string; // YYYY-MM-DD
 }
 
+/**
+ * Janela do compromisso (Progresso da Release) das releases já encerradas, no lugar das datas do Fix Version.
+ * Replanejado = esteve na release dentro desta janela e saiu antes do último dia dela.
+ * Chave = nome curto da release. Release que não está aqui (ex.: R4) usa início e fim do Fix Version no Jira.
+ */
+export const RELEASE_COMMITMENT_WINDOWS: Record<string, { start: string; end: string }> = {
+  R2: { start: "2026-05-15", end: "2026-07-31" },
+  R3: { start: "2026-08-12", end: "2026-10-31" },
+};
+
 export const RELEASE_PLANS: Record<string, PlannedSprint[]> = {
   R4: [
     { name: "Sprint 1", start: "2026-11-04", end: "2026-11-17" },
