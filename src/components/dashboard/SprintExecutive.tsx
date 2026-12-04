@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import MetricTooltip from "@/components/ui/MetricTooltip";
 import type { R2ProgressResult } from "@/metrics/r2-progress";
 import R2Progress from "./R2Progress";
+import type { DomainCommitment } from "@/metrics/release-commitment";
 import { UNASSIGNED_ID, buildExecutiveNarrative, type ExecFeature, type ExecFeaturePerson, type FeatureState, type SprintExecutiveResult } from "@/metrics/sprint-executive";
 
 interface SprintExecutiveProps {
@@ -66,7 +67,7 @@ function Bar({ pct, color = "var(--ds-color-content-primary)", height = 10 }: { 
 }
 
 const BORDER = "1px solid var(--ds-color-container-divider-card)";
-/** Colunas da tabela: Feature | Engenheiros | Situação | Andamento | seta */
+/** Colunas da linha da Feature: Feature | Engenheiros | Situação | Compromisso da sprint | seta */
 const GRID_COLS = "grid-cols-[minmax(0,1fr)_128px_120px_200px_20px]";
 /** Fotos visíveis na coluna Engenheiros; o resto vira "+N" */
 const MAX_AVATARS = 4;
@@ -139,11 +140,11 @@ function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: 
  * Linha da Feature: nome inteiro (quebra em várias linhas), situação e bloqueio.
  * Clique abre o detalhe: cards, andamento e as duas visões de horas.
  */
-function FeatureRow({ f, open, onToggle }: { f: ExecFeature; open: boolean; onToggle: () => void }) {
+function FeatureRow({ f, open, onToggle, first = false }: { f: ExecFeature; open: boolean; onToggle: () => void; first?: boolean }) {
   const cell = STATE_CELL[f.state];
   const progressPct = f.allocatedHours.total > 0 ? f.allocatedHours.pct : f.cards.total > 0 ? Math.round((f.cards.done / f.cards.total) * 100) : 0;
   return (
-    <li style={{ borderTop: BORDER }}>
+    <li style={{ borderTop: first ? undefined : BORDER }}>
       <div
         role="button"
         tabIndex={0}
@@ -176,7 +177,7 @@ function FeatureRow({ f, open, onToggle }: { f: ExecFeature; open: boolean; onTo
         <div className="flex items-center justify-center px-2 text-[11px] font-semibold" style={{ background: cell.bg, color: cell.fg }}>
           {STATE_LABEL[f.state]}
         </div>
-        {/* Andamento: % das horas alocadas (avanço de cards e subtasks) */}
+        {/* Compromisso da sprint: % das horas alocadas (avanço de cards e subtasks) */}
         <div className="flex items-center gap-2 px-2.5" title={`${fmtH(f.allocatedHours.done)} de ${fmtH(f.allocatedHours.total)} alocadas`}>
           <span className="w-9 shrink-0 text-right text-[11px] font-semibold tabular-nums" style={{ color: "var(--ds-color-content-title)" }}>{progressPct}%</span>
           <div className="min-w-0 flex-1"><Bar pct={progressPct} color={STATE_COLOR[f.state]} height={5} /></div>
@@ -286,11 +287,90 @@ function FeatureRow({ f, open, onToggle }: { f: ExecFeature; open: boolean; onTo
  * rótulo pequeno, frase de abertura grande, frase de atenção, detalhe em texto menor.
  * As Features ficam numa tabela compacta (uma linha por Feature), bloqueadas primeiro.
  */
+/** Cabeçalho: Domínio | Compromisso da Release | (colunas da linha da Feature) */
+const DOMAIN_COLS = "grid-cols-[170px_170px_minmax(0,1fr)]";
+const HEAD_COLS = "grid-cols-[170px_170px_minmax(0,1fr)_128px_120px_200px_20px]";
+const NO_DOMAIN = "__sem-dominio";
+
+interface DomainGroupData {
+  key: string;
+  title: string;
+  features: ExecFeature[];
+}
+
+/** Agrupa as Features por domínio, na ordem em que aparecem (bloqueadas primeiro); sem domínio vai por último. */
+function groupByDomain(features: ExecFeature[]): DomainGroupData[] {
+  const groups = new Map<string, DomainGroupData>();
+  for (const f of features) {
+    const key = f.domain?.key ?? NO_DOMAIN;
+    let g = groups.get(key);
+    if (!g) { g = { key, title: f.domain?.title ?? "Sem domínio no Jira", features: [] }; groups.set(key, g); }
+    g.features.push(f);
+  }
+  return [...groups.values()].sort((a, b) => Number(a.key === NO_DOMAIN) - Number(b.key === NO_DOMAIN));
+}
+
+/**
+ * Grupo do domínio: nome do domínio e Compromisso da Release uma vez, à esquerda; as Features do domínio ao lado.
+ * Compromisso da Release = Features do domínio na release vigente (da squad) concluídas ÷ total delas.
+ */
+function DomainGroup({
+  group,
+  commitment,
+  releaseName,
+  openKeys,
+  toggle,
+}: {
+  group: DomainGroupData;
+  commitment?: DomainCommitment;
+  releaseName?: string;
+  openKeys: Set<string>;
+  toggle: (key: string) => void;
+}) {
+  const detail = commitment && commitment.total > 0
+    ? `${releaseName ?? "Release vigente"}: ${commitment.done} de ${commitment.total} Features do domínio concluídas`
+    : "Nenhuma Feature deste domínio na release vigente";
+  return (
+    <div className={`grid ${DOMAIN_COLS}`} style={{ borderTop: BORDER }}>
+      <div className="px-3 py-2.5 text-[12px] font-semibold leading-snug" style={{ color: "var(--ds-color-content-title)", borderRight: BORDER }}>
+        {group.key === NO_DOMAIN ? (
+          <span className="t-muted font-normal">{group.title}</span>
+        ) : (
+          <>
+            <span className="block">{group.title}</span>
+            <a href={`${JIRA_BROWSE}${group.key}`} target="_blank" rel="noopener noreferrer" className="text-[10px] font-medium hover:underline" style={{ color: "var(--ds-color-content-primary)" }}>
+              {group.key}
+            </a>
+          </>
+        )}
+      </div>
+      <div className="px-3 py-2.5" style={{ borderRight: BORDER }} title={detail}>
+        {commitment && commitment.total > 0 ? (
+          <>
+            <div className="flex items-center gap-2">
+              <span className="w-9 shrink-0 text-right text-[11px] font-semibold tabular-nums" style={{ color: "var(--ds-color-content-title)" }}>{commitment.pct}%</span>
+              <div className="min-w-0 flex-1"><Bar pct={commitment.pct} height={5} /></div>
+            </div>
+            <p className="mt-1 text-[10px] t-muted">{commitment.done} de {commitment.total} Features concluídas</p>
+          </>
+        ) : (
+          <p className="text-[10px] t-muted">{group.key === NO_DOMAIN ? "—" : "Sem Features na release"}</p>
+        )}
+      </div>
+      <ul className="min-w-0">
+        {group.features.map((f, i) => (
+          <FeatureRow key={f.key} f={f} first={i === 0} open={openKeys.has(f.key)} onToggle={() => toggle(f.key)} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function SprintExecutive({ squadSlug, issueType, releaseProgress }: SprintExecutiveProps) {
   // Só mostra o progresso da release quando há Épicos ou Features na release ativa
   const hasRelease = !!releaseProgress && releaseProgress.epics.total + releaseProgress.features.total > 0;
   // Progresso da release ativa (Épicos e Features): à direita do resumo, separado por linha vertical
-  const releaseBody = hasRelease && releaseProgress ? <R2Progress r2Progress={releaseProgress} embedded /> : null;
+  const releaseBody = hasRelease && releaseProgress ? <R2Progress r2Progress={releaseProgress} embedded squadSlug={squadSlug} /> : null;
   // Sem sprint ativa (ou carregando): a release aparece sozinha, abaixo da mensagem
   const release = releaseBody ? (
     <div className="mt-6">
@@ -469,18 +549,25 @@ export default function SprintExecutive({ squadSlug, issueType, releaseProgress 
           ) : (
             <>
               <div className="overflow-hidden rounded-xl" style={{ border: BORDER }}>
-                <div className={`grid ${GRID_COLS}`} style={{ background: "var(--ds-color-container-card-surface-default)", color: "var(--ds-color-content-caption)" }}>
+                <div className={`grid ${HEAD_COLS}`} style={{ background: "var(--ds-color-container-card-surface-default)", color: "var(--ds-color-content-caption)" }}>
+                  <p className={head}>Domínio de Negócio</p>
+                  <p className={head} title={data.releaseCommitment ? `Itens priorizados na ${data.releaseCommitment.releaseName}` : undefined}>Compromisso da Release</p>
                   <p className={head}>Feature</p>
                   <p className={head}>Engenheiros</p>
                   <p className={`${head} text-center`}>Situação</p>
-                  <p className={head}>Andamento</p>
+                  <p className={head}>Compromisso da sprint</p>
                   <span />
                 </div>
-                <ul>
-                  {data.features.map((f) => (
-                    <FeatureRow key={f.key} f={f} open={openKeys.has(f.key)} onToggle={() => toggle(f.key)} />
-                  ))}
-                </ul>
+                {groupByDomain(data.features).map((g) => (
+                  <DomainGroup
+                    key={g.key}
+                    group={g}
+                    commitment={g.key !== NO_DOMAIN ? data.releaseCommitment?.domains[g.key] : undefined}
+                    releaseName={data.releaseCommitment?.releaseName}
+                    openKeys={openKeys}
+                    toggle={toggle}
+                  />
+                ))}
               </div>
               <button
                 type="button"

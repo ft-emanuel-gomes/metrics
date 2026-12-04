@@ -1,3 +1,4 @@
+import type { DomainCommitment } from "./release-commitment";
 import { CYCLE_TIME_END_STATUSES } from "@/config/status-mapping";
 
 /**
@@ -154,9 +155,13 @@ export interface ExecFeature {
    * Quem não tem responsável no Jira aparece com accountId = UNASSIGNED_ID, sempre por último.
    */
   people: ExecFeaturePerson[];
+  /** Domínio de Negócio da Feature no Jira (Feature → Épico → Iniciativa → Domínio); ausente = sem domínio */
+  domain?: { key: string; title: string };
 }
 
 export interface SprintExecutiveResult {
+  /** Compromisso da Release por domínio (ver src/metrics/release-commitment.ts); ausente sem release vigente */
+  releaseCommitment?: { releaseName: string; domains: Record<string, DomainCommitment> };
   sprint: { id: number; name: string; startDate: string; endDate: string };
   asOf: string;
   totals: {

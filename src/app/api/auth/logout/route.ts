@@ -1,21 +1,15 @@
 import { NextResponse } from "next/server";
+import { clearAuthCookies } from "@/lib/auth-cookies";
 
 export const dynamic = "force-dynamic";
 
 /**
- * POST /api/auth/logout
- * Encerra a sessão apagando o cookie auth-token no servidor.
- * O cookie é httpOnly: o navegador não deixa o JavaScript da página apagá-lo (document.cookie não funciona).
- * Mesmas opções do login (path "/", httpOnly, sameSite lax) para o navegador substituir o cookie certo.
+ * POST /api/auth/logout ("Sair")
+ * Encerra a sessão apagando o cookie auth-token (httpOnly: o JavaScript da página não consegue apagá-lo).
+ * Mantém o aparelho (device-token): o próximo "Entrar" com o mesmo e-mail volta sem passar pela Atlassian.
  */
 export async function POST() {
   const response = NextResponse.json({ success: true });
-  response.cookies.set("auth-token", "", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 0,
-    path: "/",
-  });
+  clearAuthCookies(response, { device: false });
   return response;
 }

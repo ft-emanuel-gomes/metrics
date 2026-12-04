@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { publicUrl } from "@/lib/public-url";
-import { validateUserByEmail, generateToken } from "@/services/auth-service";
-import { saveRefreshToken } from "@/services/auth-tokens";
+import { validateUserByAccountId, generateToken } from "@/services/auth-service";
+import { createDeviceSession, deleteDeviceSession } from "@/services/auth-tokens";
+import { DEVICE_COOKIE, setDeviceCookie, setSessionCookie } from "@/lib/auth-cookies";
 
 export const dynamic = "force-dynamic";
 
@@ -69,15 +70,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(publicUrl("/login?error=user_fetch", request));
     }
 
-    const meData = await meResponse.json();
-    const email = meData.email;
+    const meData = (await meResponse.json()) as { account_id?: string; email?: string };
+    const accountId = meData.account_id;
+    const email = meData.email ?? "";
 
-    if (!email) {
-      return NextResponse.redirect(publicUrl("/login?error=no_email", request));
+    if (!accountId) {
+      return NextResponse.redirect(publicUrl("/login?error=user_fetch", request));
     }
 
-    // 3. Validar permissões do usuário no Jira
-    const user = await validateUserByEmail(email);
+    // 3. Validar permissões do usuário no Jira pela identidade da Atlassian (account_id), nunca pelo e-mail
+    const user = await validateUserByAccountId(accountId, email);
 
     if (!user) {
       return NextResponse.redirect(publicUrl("/login?error=no_permissions", request));
@@ -87,23 +89,22 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(publicUrl("/login?error=no_squads", request));
     }
 
-    // 4. Salvar refresh_token no S3 (para renovação silenciosa futura)
-    if (tokenData.refresh_token) {
-      await saveRefreshToken(user.accountId, email, tokenData.refresh_token).catch(() => {});
-    }
-
-    // 5. Gerar JWT interno e criar sessão
-    const token = generateToken(user);
-
+    // 4. Gerar JWT interno e criar sessão
     const response = NextResponse.redirect(publicUrl("/", request));
+    setSessionCookie(response, generateToken(user));
 
-    response.cookies.set("auth-token", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 30 * 24 * 60 * 60, // 30 dias
-      path: "/",
-    });
+    // 5. "Lembrar de mim": refresh_token ligado a ESTE aparelho (cookie device-token), não ao usuário.
+    //    O registro anterior deste aparelho (outra conta ou login antigo) é descartado.
+    const previousDevice = request.cookies.get(DEVICE_COOKIE)?.value;
+    await deleteDeviceSession(previousDevice).catch(() => {});
+    if (tokenData.refresh_token) {
+      try {
+        setDeviceCookie(response, await createDeviceSession(user.accountId, email, tokenData.refresh_token));
+      } catch (e) {
+        // Sem S3: o login vale, mas sem "lembrar de mim" (próximo login passa pela Atlassian)
+        console.error("[OAuth] Falha ao gravar o aparelho:", e);
+      }
+    }
 
     // state já consumido — remover o cookie
     response.cookies.set("oauth-state", "", { maxAge: 0, path: "/" });

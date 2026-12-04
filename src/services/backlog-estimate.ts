@@ -22,6 +22,8 @@ import { resolveSprintCapacity } from "./capacity-resolver";
 import { EXCLUDED, STANDARD_TYPES, SUBTASK_TYPES, CANCELED, hasCanceledParent, searchAll, type RawSearchIssue } from "./jira-burndown";
 import { fetchActiveSprint, fetchNextSprint } from "./jira-sprints";
 import { getSprintNamer } from "./sprint-display";
+import { fetchCardSizes, fetchSizeHistory, type CardSizes } from "./tshirt-sizing";
+import { compareWithHistory, type SizeComparisonRow } from "@/metrics/tshirt-size";
 
 /** Status que define o backlog preparado. */
 export const SELECTED_FOR_DEVELOPMENT = "Selected for Development";
@@ -47,6 +49,10 @@ export interface BacklogEstimateResult {
   onlySelected: BacklogGroup;
   /** Cards que estão nos dois (contados uma vez, dentro de inNextSprint) */
   inBoth: number;
+  /** Backlog por tamanho de camiseta (P, M, G, GG), por card */
+  sizes: CardSizes;
+  /** Histórico (mediana das 3 últimas sprints concluídas) × backlog da próxima sprint, por tamanho; null = sem histórico */
+  sizeComparison: { sprints: string[]; rows: SizeComparisonRow[] } | null;
   /** Cards sem nenhuma estimativa (card e subtasks): somam 0h */
   unestimatedCards: string[];
   /** Cards em Selected for Development que já estão na sprint vigente: fora do backlog (só informativo) */
@@ -65,7 +71,7 @@ export async function fetchBacklogEstimate(
   const next = await fetchNextSprint(squad.boardId);
   if (!next) return null;
 
-  const fields = ["issuetype", "status", "timetracking"];
+  const fields = ["issuetype", "status", "timetracking", "summary"];
   const notDone = `status not in (${DONE_LIST})`;
   const active = await fetchActiveSprint(squad.boardId);
   const [selectedRaw, sprintRaw] = await Promise.all([
@@ -122,6 +128,16 @@ export async function fetchBacklogEstimate(
   inNextSprint.hours = round1(inNextSprint.hours);
   onlySelected.hours = round1(onlySelected.hours);
   const inBoth = [...inSprint.keys()].filter((k) => selected.has(k)).length;
+  // Tamanho de camiseta de cada card do backlog (horas da história inteira) e o histórico das 3 últimas sprints
+  const [sizes, sizeHistory] = await Promise.all([
+    fetchCardSizes([...cardsRaw].map(([key, r]) => ({ key, estimateHours: hoursOf(r), issueType: r.fields.issuetype.name, summary: r.fields.summary }))),
+    // Sem histórico (falha ou squad sem sprint concluída) a comparação some; o resto do Backlog continua
+    fetchSizeHistory(squad, typeFilter).catch((error) => {
+      console.error(`[backlog] Falha ao ler o histórico por tamanho de ${squad.slug}:`, error);
+      return null;
+    }),
+  ]);
+  const sizeComparison = sizeHistory ? compareWithHistory(sizeHistory.median, sizes.counts) : null;
 
   // Capacidade da próxima sprint por integrante (prévia: herda da vigente, horas vigentes na data de início dela)
   const resolved = await resolveSprintCapacity(
@@ -143,6 +159,8 @@ export async function fetchBacklogEstimate(
     inNextSprint,
     onlySelected,
     inBoth,
+    sizes,
+    sizeComparison: sizeComparison && sizeHistory ? { sprints: sizeHistory.sprints.map((s) => s.name), rows: sizeComparison } : null,
     unestimatedCards: unestimatedCards.sort((a, b) => a.localeCompare(b, "en", { numeric: true })),
     excludedInActiveSprint: selectedInActive.sort((a, b) => a.localeCompare(b, "en", { numeric: true })),
     asOf: new Date().toISOString(),

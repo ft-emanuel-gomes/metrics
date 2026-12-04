@@ -2,6 +2,7 @@ import { getJiraClient } from "./jira-client";
 import { getCacheManager } from "@/cache/cache-manager";
 import { CACHE_TTLS, JIRA_FLAGGED_FIELD, isFlaggedValue } from "@/config/jira";
 import { hashString } from "@/lib/utils";
+import { completeTruncatedChangelogs, type ChangelogHistory } from "./jira-changelog";
 import { countsInSprint, lastDoneAtMs, latestSprintIdOf, normalizeCanceledThenDone } from "@/metrics/sprint-scope";
 
 /**
@@ -40,10 +41,10 @@ interface JiraRawIssue {
     [field: string]: unknown;
   };
   changelog?: {
-    histories: {
-      created: string;
-      items: { field: string; fromString: string | null; toString: string | null }[];
-    }[];
+    histories: ChangelogHistory[];
+    /** Quantos históricos existem (a busca devolve no máximo 40) */
+    total?: number;
+    maxResults?: number;
   };
 }
 
@@ -194,7 +195,7 @@ const DONE_STATUSES = new Set(["Concluído", "Done", "Closed", "Finalizado"]);
  */
 async function searchWithChangelogs(jql: string, useCache: boolean, onlyDone = true): Promise<JiraIssueWithChangelog[]> {
   const cache = getCacheManager();
-  const cacheKey = `issues-cl2:${onlyDone ? 1 : 0}:${hashString(jql)}`;
+  const cacheKey = `issues-cl3:${onlyDone ? 1 : 0}:${hashString(jql)}`;
   const cached = useCache ? cache.get<JiraIssueWithChangelog[]>(cacheKey) : undefined;
   if (cached) return cached;
 
@@ -213,6 +214,8 @@ async function searchWithChangelogs(jql: string, useCache: boolean, onlyDone = t
     if (nextPageToken) body.nextPageToken = nextPageToken;
 
     const response = await client.post<JiraSearchResponse>("/rest/api/3/search/jql", body);
+    // A busca devolve no máximo 40 históricos por issue: completa os cortados antes de ler as transições
+    await completeTruncatedChangelogs(response.issues.filter((r) => !onlyDone || DONE_STATUSES.has(r.fields.status.name)));
 
     for (const raw of response.issues) {
       const status = raw.fields.status.name;
@@ -220,18 +223,12 @@ async function searchWithChangelogs(jql: string, useCache: boolean, onlyDone = t
 
       // Extrair transições de status do changelog inline
       let transitions: { timestamp: string; fromStatus: string; toStatus: string }[] = [];
-      const historyCount = raw.changelog?.histories?.length || 0;
       for (const history of raw.changelog?.histories ?? []) {
         for (const item of history.items) {
           if (item.field === "status" && item.fromString && item.toString) {
             transitions.push({ timestamp: history.created, fromStatus: item.fromString, toStatus: item.toString });
           }
         }
-      }
-      // Changelog inline com ≥100 entradas pode estar truncado: busca o completo
-      if (historyCount >= 100) {
-        const { fetchChangelog } = await import("./jira-changelog");
-        transitions = await fetchChangelog(raw.key);
       }
       transitions.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
       const fixed = DONE_STATUSES.has(status) ? normalizeCanceledThenDone(transitions) : { transitions, reopenedFromCanceled: false };

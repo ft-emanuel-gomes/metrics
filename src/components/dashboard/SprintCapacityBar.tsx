@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SprintCapacityResult } from "@/services/sprint-capacity";
 import BacklogEstimateView from "./BacklogEstimateView";
+import { CommittedSizes } from "./TShirtSize";
 
 interface SprintCapacityBarProps {
   squadSlug: string;
@@ -324,6 +325,9 @@ export default function SprintCapacityBar({ squadSlug, issueType }: SprintCapaci
             ? `Acima da capacidade: +${fmtHours(data.allocatedHours - data.availableHours)} (${occupation}%)`
             : `Abaixo da capacidade: ${fmtHours(free)} livres (${occupation}%)`}
         </span>
-      </div>    </section>
+      </div>
+      {/* Comprometido por tamanho de camiseta (provoca a quebra de GG antes de começar) */}
+      {data.sizes && <CommittedSizes sizes={data.sizes} title={data.state === "future" ? "Comprometido na próxima sprint" : "Comprometido nesta sprint"} />}
+    </section>
   );
 }

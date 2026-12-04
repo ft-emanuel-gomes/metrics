@@ -5,6 +5,7 @@ import { fetchActiveSprint } from "./jira-sprints";
 import { getSprintNamer } from "./sprint-display";
 import { CANCELED, EXCLUDED, STANDARD_TYPES, SUBTASK_TYPES, hasCanceledParent, readAssignee, readHistory, searchAll } from "./jira-burndown";
 import { resolveWindowStartMs } from "./live-sprint-metrics";
+import { fetchReleaseCommitment } from "./release-commitment";
 import { doneAt, type BurndownIssue } from "@/metrics/sprint-burndown";
 import { buildSprintExecutive, type ExecCardInput, type ExecSubInput, type SprintExecutiveResult } from "@/metrics/sprint-executive";
 
@@ -101,11 +102,23 @@ export async function fetchSprintExecutive(
     subs.push({ key: r.key, parentKey, hours: (Number(r.fields.timetracking?.originalEstimateSeconds) || 0) / 3600, doneAtMs: null, canceled: true });
   }
 
-  return buildSprintExecutive({
+  const result = buildSprintExecutive({
     // Padrão de exibição "Sprint N - RN", seja qual for o nome no Jira
     sprint: { id: sprint.id, name: (await getSprintNamer())(sprint.name, sprint.startDate), startDate: sprint.startDate, endDate: sprint.endDate },
     cards,
     subs,
     windowStartMs,
   });
+
+  // Domínio de Negócio de cada Feature e Compromisso da Release do domínio (falha aqui não derruba o Resumo)
+  const commitment = await fetchReleaseCommitment(squad, result.features.map((f) => f.key)).catch((error) => {
+    console.error(`[sprint-executive] Falha ao ler o Compromisso da Release de ${squad.slug}:`, error);
+    return null;
+  });
+  if (!commitment) return result;
+  return {
+    ...result,
+    features: result.features.map((f) => (commitment.domainOfFeature[f.key] ? { ...f, domain: commitment.domainOfFeature[f.key] } : f)),
+    releaseCommitment: { releaseName: commitment.releaseName, domains: commitment.domains },
+  };
 }

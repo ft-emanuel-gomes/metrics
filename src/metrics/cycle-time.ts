@@ -1,5 +1,5 @@
 import { StatusTransition } from "@/services/jira-changelog";
-import { CYCLE_TIME_START_STATUSES, CYCLE_TIME_END_STATUSES } from "@/config/status-mapping";
+import { CYCLE_TIME_START_STATUSES, CYCLE_TIME_END_STATUSES, PRE_FLOW_STATUSES } from "@/config/status-mapping";
 import { calculateP85 } from "./percentile";
 import { calendarDaysBetween } from "@/lib/utils";
 
@@ -26,7 +26,8 @@ export interface CycleTimePeriodResult {
  * Calcula o Cycle Time de uma issue individual a partir do changelog.
  *
  * Regras:
- * - Ponto de partida: PRIMEIRA transição PARA "To Do" / "Pendente" / "A Fazer"
+ * - Ponto de partida: PRIMEIRA transição PARA "To Do" / "Pendente" / "A Fazer"; se o card volta para antes do
+ *   fluxo (Backlog, Refinamento, Selected for Development...), recomeça na próxima entrada em To Do (igual ao WIP Aging)
  * - Ponto de chegada: ÚLTIMA transição PARA "Concluído" / "Done"
  * - Unidade: dias corridos (calendário)
  * - Mínimo de 1 dia: card concluído em horas (mesmo dia, 1, 2 ou 3 horas) conta como 1 dia, nunca 0
@@ -38,22 +39,24 @@ export function calculateIssueCycleTime(
 ): IssueCycleTime | null {
   if (transitions.length === 0) return null;
 
-  // Encontrar PRIMEIRA transição para status de início (To Do, Pendente, A Fazer)
-  let startDate: string | null = null;
-  for (const t of transitions) {
-    if (CYCLE_TIME_START_STATUSES.has(t.toStatus)) {
-      startDate = t.timestamp;
-      break; // Primeira ocorrência
-    }
-  }
-
   // Encontrar ÚLTIMA transição para status de conclusão (Concluído, Done)
-  let endDate: string | null = null;
+  let endIdx = -1;
   for (let i = transitions.length - 1; i >= 0; i--) {
     if (CYCLE_TIME_END_STATUSES.has(transitions[i].toStatus)) {
-      endDate = transitions[i].timestamp;
+      endIdx = i;
       break; // Última ocorrência (iterando de trás para frente)
     }
+  }
+  const endDate = endIdx >= 0 ? transitions[endIdx].timestamp : null;
+
+  // Início = entrada em To Do / Pendente / A Fazer, com a MESMA regra do WIP Aging (findFlowStart): se o card volta
+  // para antes do fluxo (PRE_FLOW_STATUSES: Backlog, Refinamento, Selected for Development...), a contagem zera e
+  // recomeça na próxima entrada em To Do. Sem volta, vale a PRIMEIRA entrada. Só conta o que veio antes da conclusão.
+  let startDate: string | null = null;
+  for (let i = 0; i < endIdx; i++) {
+    const t = transitions[i];
+    if (PRE_FLOW_STATUSES.has(t.toStatus)) startDate = null;
+    else if (startDate === null && CYCLE_TIME_START_STATUSES.has(t.toStatus)) startDate = t.timestamp;
   }
 
   // Se não encontrou ambos os pontos, não é possível calcular
