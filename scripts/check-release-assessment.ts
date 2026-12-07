@@ -12,10 +12,10 @@ import { DEFAULT_ISSUE_TYPES } from "../src/services/dashboard-data";
     if (!squad) { console.log(`${slug}: não encontrada`); continue; }
     const r = await fetchReleaseAssessment(squad, undefined, DEFAULT_ISSUE_TYPES);
     const a = r.assessment;
-    console.log(`\n=== ${squad.name} — ${r.release?.name ?? "(sem release)"} | seletor: ${r.releases.map((x) => x.name.split(" - ")[0]).join(", ")}`);
+    console.log(`\n=== ${squad.name} — ${r.release?.name ?? "(sem release)"}`);
     if (!a) continue;
-    for (const s of a.sprints) console.log(`  ${s.name.padEnd(14)} Vazão ${String(s.throughput).padStart(3)} | CT P85 ${String(s.cycleTimeP85 ?? "—").padStart(3)} | Bugs ${s.bugs} Sub-bugs ${s.subBugs} | correção P85 ${s.defectsP85 ?? "—"} (bug ${s.bugP85 ?? "—"}, sub ${s.subBugP85 ?? "—"})`);
-    console.log(`  RELEASE: ${a.sprints.length} sprints | Vazão ${a.throughput} | CT mediana ${a.cycleTimeMedian} | Bugs ${a.bugs} (${a.bugMedian}) | Sub-bugs ${a.subBugs} (${a.subBugMedian}) | defeitos ${a.defectsMedian}`);
+    for (const s of a.sprints) console.log(`  ${s.name.padEnd(14)} Vazão ${String(s.throughput).padStart(3)} | CT P85 ${String(s.cycleTimeP85 ?? "—").padStart(3)} | Bugs ${s.bugs} Sub-bugs ${s.subBugs} | correção P85 ${s.defectsP85 ?? "—"}`);
+    console.log(`  RELEASE: ${a.sprints.length} sprints | Vazão ${a.throughput} | CT P85 ${a.cycleTimeP85} (${a.cycleTimeSample} cards) | Bugs ${a.bugs} (P85 ${a.bugP85}) | Sub-bugs ${a.subBugs} (P85 ${a.subBugP85}) | defeitos P85 ${a.defectsP85} (${a.defectsSample})`);
   }
   process.exit(0);
 })();

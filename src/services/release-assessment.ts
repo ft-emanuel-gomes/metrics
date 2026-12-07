@@ -47,11 +47,12 @@ export async function fetchReleaseAssessment(squad: SquadConfig, releaseName?: s
       endDate: p.period.endDate,
       throughput: p.throughput.total,
       cycleTimeP85: p.cycleTime.p85,
+      cycleTimeDays: p.cycleTime.issues.map((x) => x.days),
       bugs: q?.bugs ?? 0,
       subBugs: q?.subBugs ?? 0,
-      bugP85: ct?.bug.p85 ?? null,
-      subBugP85: ct?.subBug.p85 ?? null,
       defectsP85: ct?.all.p85 ?? null,
+      bugDays: ct?.bug.days ?? [],
+      subBugDays: ct?.subBug.days ?? [],
     };
   });
   return { releases, release, assessment: buildReleaseAssessment(rows) };

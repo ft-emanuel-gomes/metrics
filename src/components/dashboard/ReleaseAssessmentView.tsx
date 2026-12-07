@@ -86,10 +86,10 @@ export default function ReleaseAssessmentView({ squadSlug, issueType }: { squadS
       {state === "ok" && a && count > 0 && (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Kpi label="Cycle Time (mediana)" value={days(a.cycleTimeMedian)} hint={`Mediana dos P85 das ${count} sprints · ${a.throughput} cards concluídos`} />
-            <Kpi label="Bugs concluídos" value={String(a.bugs)} hint={`Correção (mediana dos P85): ${days(a.bugMedian)}`} />
-            <Kpi label="Sub-bugs concluídos" value={String(a.subBugs)} hint={`Correção (mediana dos P85): ${days(a.subBugMedian)}`} />
-            <Kpi label="Correção de defeitos (mediana)" value={days(a.defectsMedian)} hint={`Bugs e Sub-bugs juntos · ${a.bugs + a.subBugs} defeitos`} />
+            <Kpi label="Cycle Time P85" value={days(a.cycleTimeP85)} hint={`P85 dos ${a.cycleTimeSample} cards concluídos nas ${count} sprints · Vazão ${a.throughput}`} />
+            <Kpi label="Bugs concluídos" value={String(a.bugs)} hint={`Correção P85: ${days(a.bugP85)}`} />
+            <Kpi label="Sub-bugs concluídos" value={String(a.subBugs)} hint={`Correção P85: ${days(a.subBugP85)}`} />
+            <Kpi label="Correção de defeitos P85" value={days(a.defectsP85)} hint={`Bugs e Sub-bugs juntos · ${a.defectsSample} defeitos medidos`} />
           </div>
 
           <section className="theme-section">
@@ -123,17 +123,16 @@ export default function ReleaseAssessmentView({ squadSlug, issueType }: { squadS
                     <td className="py-1.5 pr-3">Release</td>
                     <td className="py-1.5 pr-3 t-secondary">{count} sprints</td>
                     <td className="py-1.5 pr-3 text-right">{a.throughput}</td>
-                    <td className="py-1.5 pr-3 text-right">{days(a.cycleTimeMedian)} <span className="text-[10px] font-normal t-muted">mediana</span></td>
+                    <td className="py-1.5 pr-3 text-right">{days(a.cycleTimeP85)} <span className="text-[10px] font-normal t-muted">P85 da release</span></td>
                     <td className="py-1.5 pr-3 text-right">{a.bugs}</td>
                     <td className="py-1.5 pr-3 text-right">{a.subBugs}</td>
-                    <td className="py-1.5 text-right">{days(a.defectsMedian)} <span className="text-[10px] font-normal t-muted">mediana</span></td>
+                    <td className="py-1.5 text-right">{days(a.defectsP85)} <span className="text-[10px] font-normal t-muted">P85 da release</span></td>
                   </tr>
                 </tbody>
               </table>
             </div>
             <p className="mt-3 text-[11px] leading-relaxed t-muted">
-              Cycle Time e correção de defeitos da release = mediana dos P85 das sprints (com número par de sprints, média dos dois do meio, arredondada para cima).
-              Sprint sem defeito medido fica fora da mediana de correção. Os números de cada sprint são os mesmos da Visão Geral; o filtro de Tipos vale para Vazão e Cycle Time.
+              Cycle Time e correção de defeitos da release = P85 de todos os itens concluídos nas sprints da release, juntos (mesma regra do P85 da Visão Geral). Bugs e Sub-bugs = total concluído. Os números de cada sprint são os mesmos da Visão Geral; o filtro de Tipos vale para Vazão e Cycle Time.
             </p>
           </section>
         </>
