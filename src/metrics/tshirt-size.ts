@@ -14,6 +14,8 @@
  * do card, não só o que sobrou para esta sprint. Só cards recebem tamanho; subtasks somam no card pai.
  */
 
+import { calculateP85 } from "./percentile";
+
 export type TShirtSize = "P" | "M" | "G" | "GG";
 export const TSHIRT_SIZES: TShirtSize[] = ["P", "M", "G", "GG"];
 
@@ -116,30 +118,40 @@ export function countSizes(cards: SizedCard[]): TShirtCounts {
   return out;
 }
 
-export type SizeReading = "dentro" | "acima" | "quebrar";
+export type SizeReading = "dentro" | "atencao" | "acima" | "quebrar";
 
 export interface SizeComparisonRow {
   size: TShirtSize;
-  /** Mediana das últimas sprints concluídas */
+  /** Mediana das últimas sprints concluídas (o que a squad costuma entregar) */
   median: number;
+  /** P85 das últimas sprints concluídas (o limite do que a squad já entregou) */
+  p85: number;
   /** Cards desse tamanho no compromisso (backlog da próxima sprint) */
   next: number;
   reading: SizeReading;
 }
 
 /**
- * Histórico × compromisso (Backlog estimado), por tamanho:
+ * Histórico × compromisso (Backlog estimado), por tamanho, em 3 faixas (regra de 07/12/2026):
  * - GG no compromisso = "Quebrar antes", independente do histórico (ideal quebrar antes de entrar na sprint);
- * - P, M e G acima da MEDIANA das últimas sprints = "Acima do histórico"; até a mediana = "Dentro do histórico".
+ * - P, M e G: até a MEDIANA = "Dentro do histórico"; entre a mediana e o P85 = "Atenção" (no limite do que a squad já
+ *   entregou); acima do P85 = "Acima do histórico".
  * Sinaliza antes de o time se comprometer com algo muito fora do que costuma entregar.
  */
-export function compareWithHistory(median: Record<TShirtSize, number>, next: TShirtCounts): SizeComparisonRow[] {
+export function compareWithHistory(history: { median: Record<TShirtSize, number>; p85: Record<TShirtSize, number> }, next: TShirtCounts): SizeComparisonRow[] {
   return TSHIRT_SIZES.map((size) => {
-    const reading: SizeReading = size === "GG" ? (next.GG > 0 ? "quebrar" : "dentro") : next[size] > median[size] ? "acima" : "dentro";
-    return { size, median: median[size], next: next[size], reading };
+    const n = next[size];
+    const reading: SizeReading =
+      size === "GG" ? (n > 0 ? "quebrar" : "dentro") : n <= history.median[size] ? "dentro" : n <= history.p85[size] ? "atencao" : "acima";
+    return { size, median: history.median[size], p85: history.p85[size], next: n, reading };
   });
 }
 
+/** P85 por sprint de cada tamanho (PERCENTILE.INC + CEILING, mesma regra do P85 do Cycle Time). */
+export function p85Sizes(perSprint: TShirtCounts[]): Record<TShirtSize, number> {
+  const p = (s: TShirtSize) => (perSprint.length === 0 ? 0 : calculateP85(perSprint.map((c) => c[s])) ?? 0);
+  return { P: p("P"), M: p("M"), G: p("G"), GG: p("GG") };
+}
 /**
  * Mediana por sprint de cada tamanho (regra de negócio: mediana, não média, para uma sprint fora da curva não
  * puxar o histórico). Com 3 sprints = o valor do meio; com quantidade par = média dos dois do meio, arredondada.

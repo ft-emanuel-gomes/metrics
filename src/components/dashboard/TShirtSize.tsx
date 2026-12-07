@@ -143,16 +143,19 @@ export function CommittedSizes({
 
 const READING: Record<SizeReading, { text: string; color: string }> = {
   dentro: { text: "Dentro do histórico", color: "var(--ds-color-feedback-positive-label)" },
-  acima: { text: "Acima do histórico", color: "var(--ds-color-feedback-alert-label)" },
+  atencao: { text: "Atenção, no limite", color: "var(--ds-color-feedback-alert-label)" },
+  acima: { text: "Acima do histórico", color: "var(--ds-color-feedback-negative-label)" },
   quebrar: { text: "Quebrar antes", color: "var(--ds-color-feedback-negative-label)" },
 };
 
 /**
- * Histórico × compromisso (Backlog estimado): mediana das 3 últimas sprints concluídas × próxima sprint, por
- * tamanho, com a leitura. Sinaliza antes de o time se comprometer com algo muito fora do que costuma entregar.
+ * Histórico × compromisso (Backlog estimado): mediana e P85 das 3 últimas sprints concluídas × próxima sprint, por
+ * tamanho, com a leitura em 3 faixas. Sinaliza antes de o time se comprometer com algo muito fora do que costuma entregar.
  */
 export function SizeComparisonTable({ comparison }: { comparison: { sprints: string[]; rows: SizeComparisonRow[] } }) {
-  const outside = comparison.rows.filter((r) => r.reading !== "dentro");
+  const flagged = comparison.rows.filter((r) => r.reading !== "dentro");
+  const n = comparison.sprints.length;
+  const th = "py-1 pr-2 font-semibold";
   return (
     <div className="mt-4">
       <p className="mb-2 text-[10px] uppercase tracking-wide" style={{ color: "var(--ds-color-content-caption)" }}>
@@ -161,10 +164,14 @@ export function SizeComparisonTable({ comparison }: { comparison: { sprints: str
       <table className="w-full text-[12px]">
         <thead>
           <tr className="text-left text-[10px] uppercase tracking-wide t-muted">
-            <th className="py-1.5 pr-2 font-semibold">Tamanho</th>
-            <th className="py-1.5 pr-2 font-semibold" title={`Mediana de ${comparison.sprints.join(", ")}`}>{comparison.sprints.length} últimas sprints</th>
-            <th className="py-1.5 pr-2 font-semibold">Próxima sprint</th>
-            <th className="py-1.5 font-semibold">Leitura</th>
+            <th rowSpan={2} className={`${th} align-bottom`}>Tamanho</th>
+            <th colSpan={2} className={`${th} border-b pb-1`} style={{ borderColor: "var(--ds-color-container-divider-card)" }} title={comparison.sprints.join(", ")}>{n} últimas sprints</th>
+            <th rowSpan={2} className={`${th} align-bottom`}>Próxima sprint</th>
+            <th rowSpan={2} className="py-1 align-bottom font-semibold">Leitura</th>
+          </tr>
+          <tr className="text-left text-[10px] uppercase tracking-wide t-muted">
+            <th className={th} title="O que a squad costuma entregar (valor do meio)">Mediana</th>
+            <th className={th} title="O limite do que a squad já entregou (85% das sprints ficaram até aqui)">P85</th>
           </tr>
         </thead>
         <tbody>
@@ -172,6 +179,7 @@ export function SizeComparisonTable({ comparison }: { comparison: { sprints: str
             <tr key={r.size} className="border-t" style={{ borderColor: "var(--ds-color-container-divider-card)" }}>
               <td className="py-1.5 pr-2"><SizeBadge size={r.size} /></td>
               <td className="py-1.5 pr-2" style={{ color: "var(--ds-color-content-title)" }}>{r.median}</td>
+              <td className="py-1.5 pr-2" style={{ color: "var(--ds-color-content-title)" }}>{r.p85}</td>
               <td className="py-1.5 pr-2" style={{ color: "var(--ds-color-content-title)" }}>{r.next}</td>
               <td className="py-1.5">
                 <span className="inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold" style={{ borderColor: READING[r.reading].color, color: READING[r.reading].color }}>
@@ -182,10 +190,11 @@ export function SizeComparisonTable({ comparison }: { comparison: { sprints: str
           ))}
         </tbody>
       </table>
-      <p className="mt-2 text-[11px] t-muted">
-        {outside.length === 0
-          ? `O backlog está dentro do que a squad entregou em ${comparison.sprints.join(", ")}.`
-          : `Mediana de ${comparison.sprints.join(", ")} (cards concluídos). Acima do histórico: mais cards desse tamanho do que a squad costuma entregar. GG: ideal quebrar antes de entrar na sprint.`}
+      <p className="mt-2 text-[11px] leading-relaxed t-muted">
+        {flagged.length === 0
+          ? `O backlog está dentro do que a squad entregou em ${comparison.sprints.join(", ")}. `
+          : ""}
+        Mediana e P85 dos cards concluídos por sprint em {comparison.sprints.join(", ")}. Até a mediana: dentro do histórico. Entre a mediana e o P85: atenção, no limite do que a squad já entregou. Acima do P85: acima do histórico. GG: ideal quebrar antes de entrar na sprint.
       </p>
     </div>
   );

@@ -51,7 +51,7 @@ export interface BacklogEstimateResult {
   inBoth: number;
   /** Backlog por tamanho de camiseta (P, M, G, GG), por card */
   sizes: CardSizes;
-  /** Histórico (mediana das 3 últimas sprints concluídas) × backlog da próxima sprint, por tamanho; null = sem histórico */
+  /** Histórico (mediana e P85 das 3 últimas sprints concluídas) × backlog da próxima sprint, por tamanho; null = sem histórico */
   sizeComparison: { sprints: string[]; rows: SizeComparisonRow[] } | null;
   /** Cards sem nenhuma estimativa (card e subtasks): somam 0h */
   unestimatedCards: string[];
@@ -137,7 +137,7 @@ export async function fetchBacklogEstimate(
       return null;
     }),
   ]);
-  const sizeComparison = sizeHistory ? compareWithHistory(sizeHistory.median, sizes.counts) : null;
+  const sizeComparison = sizeHistory ? compareWithHistory({ median: sizeHistory.median, p85: sizeHistory.p85 }, sizes.counts) : null;
 
   // Capacidade da próxima sprint por integrante (prévia: herda da vigente, horas vigentes na data de início dela)
   const resolved = await resolveSprintCapacity(
