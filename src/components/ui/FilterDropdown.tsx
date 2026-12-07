@@ -29,6 +29,8 @@ interface FilterDropdownProps {
   align?: "left" | "right";
   /** Botão menor (cabeçalho de card) */
   compact?: boolean;
+  /** Escolha única (ex.: Release): marcar uma opção desmarca a outra; sem "Limpar filtro" */
+  single?: boolean;
 }
 
 type CheckState = "on" | "off" | "mixed";
@@ -69,7 +71,7 @@ function Checkbox({ state, onToggle, label, hint, nested }: { state: CheckState;
  * opções com caixa e texto à direita, e rodapé com "Limpar filtro" e "Aplicar".
  * A seleção só vale ao clicar em Aplicar; fechar descarta o rascunho.
  */
-export default function FilterDropdown({ label, summary, groups, selected, onApply, disabled, align = "left", compact = false }: FilterDropdownProps) {
+export default function FilterDropdown({ label, summary, groups, selected, onApply, disabled, align = "left", compact = false, single = false }: FilterDropdownProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string[]>(selected);
   const ref = useRef<HTMLDivElement>(null);
@@ -96,7 +98,7 @@ export default function FilterDropdown({ label, summary, groups, selected, onApp
     setOpen((v) => !v);
   };
   const toggleValue = (value: string) =>
-    setDraft((d) => (d.includes(value) ? d.filter((v) => v !== value) : [...d, value]));
+    setDraft((d) => (single ? [value] : d.includes(value) ? d.filter((v) => v !== value) : [...d, value]));
   const groupState = (g: FilterGroup): CheckState => {
     const n = g.options.filter((o) => draft.includes(o.value)).length;
     return n === 0 ? "off" : n === g.options.length ? "on" : "mixed";
@@ -153,7 +155,7 @@ export default function FilterDropdown({ label, summary, groups, selected, onApp
             ))}
           </div>
           <div className="flex gap-2 p-3 pt-2" style={{ borderTop: "1px solid var(--ds-color-container-divider-card)" }}>
-            <button
+            {!single && <button
               type="button"
               onClick={() => setDraft([])}
               disabled={draft.length === 0}
@@ -161,7 +163,7 @@ export default function FilterDropdown({ label, summary, groups, selected, onApp
               style={{ background: "var(--ds-color-feedback-neutral-surface)", color: "var(--ds-color-content-body)" }}
             >
               Limpar filtro
-            </button>
+            </button>}
             <button
               type="button"
               onClick={() => {

@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import type { ReleaseAssessmentResponse } from "@/services/release-assessment";
+import FilterDropdown from "@/components/ui/FilterDropdown";
 
 const TZ = "America/Sao_Paulo";
 const fmtIso = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: TZ });
@@ -49,31 +50,28 @@ export default function ReleaseAssessmentView({ squadSlug, issueType }: { squadS
 
   return (
     <div className="mt-5 flex flex-col gap-4">
-      <section className="theme-section">
-        <div className="flex flex-wrap items-center justify-end gap-3">
-          {data && data.releases.length > 0 && (
-            <label className="flex items-center gap-1.5 text-[11px] font-semibold t-secondary">
-              Release
-              <select
-                value={release ?? rel?.name ?? ""}
-                onChange={(e) => setRelease(e.target.value)}
-                className="theme-input rounded-md py-0.5 text-[11px]"
-                aria-label="Escolher a release da apuração"
-              >
-                {data.releases.map((r) => (
-                  <option key={r.name} value={r.name}>{r.name} ({fmtDay(r.startDate)} – {fmtDay(r.releaseDate)})</option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-        {(state !== "ok" || !rel || count === 0) && <p className="mt-2 text-[11px] t-muted">
-          {state === "loading" && "Consolidando as sprints da release…"}
-          {state === "error" && message}
-          {state === "ok" && !rel && "Ainda não há release encerrada para apurar."}
-          {state === "ok" && rel && count === 0 && `A squad não teve sprints concluídas na ${rel.name.split(" - ")[0]}.`}
-        </p>}
-      </section>
+      {/* Filtro de Release no mesmo padrão dos filtros da Visão Geral (botão em pílula, escolha única) */}
+      <div className="flex flex-wrap items-center gap-2">
+        {data && data.releases.length > 0 && (
+          <FilterDropdown
+            single
+            label="Release"
+            summary={rel?.name ?? ""}
+            groups={[{ id: "releases", options: data.releases.map((r) => ({ value: r.name, label: r.name, hint: `${fmtDay(r.startDate).slice(0, 5)} – ${fmtDay(r.releaseDate).slice(0, 5)}` })) }]}
+            selected={[release ?? rel?.name ?? ""]}
+            onApply={(values) => values[0] && setRelease(values[0])}
+            disabled={state === "loading"}
+          />
+        )}
+        {(state !== "ok" || !rel || count === 0) && (
+          <p className="text-[11px] t-muted">
+            {state === "loading" && "Consolidando as sprints da release…"}
+            {state === "error" && message}
+            {state === "ok" && !rel && "Ainda não há release encerrada para apurar."}
+            {state === "ok" && rel && count === 0 && `A squad não teve sprints concluídas na ${rel.name.split(" - ")[0]}.`}
+          </p>
+        )}
+      </div>
 
       {state === "ok" && a && count > 0 && (
         <>
