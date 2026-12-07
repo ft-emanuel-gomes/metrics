@@ -12,6 +12,8 @@ const FIRST_FILTER_RELEASE = 2;
 /** Sprints concluídas listadas no modal de Capacidade (além da vigente e da próxima) */
 const CAPACITY_CLOSED_SPRINTS = 2;
 import { loadDashboardData, DEFAULT_ISSUE_TYPES } from "@/services/dashboard-data";
+import { ensureWipAndR2 } from "@/services/s3-sync-on-demand";
+import { buildDashboardFromRaw } from "@/services/metrics-from-raw";
 import KpiCards from "@/components/dashboard/KpiCards";
 import CycleTimeChart from "@/components/dashboard/CycleTimeChart";
 import ThroughputVsCycleTime from "@/components/dashboard/ThroughputVsCycleTime";
@@ -85,10 +87,18 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   // Buscar dados: S3 raw (com filtros server-side), fallback Jira on-demand
   // Mesma montagem de dados da exportação (PDF): ver src/services/dashboard-data.ts
   let data;
+  // Squad sem sprint concluída, mas com sprint em andamento: só o Computador de Bordo (Visão Geral e Design apagadas)
+  let noClosedSprints = false;
   try {
     data = await loadDashboardData(squad, { sprintIds: requestedSprintIds, months: requestedMonths, issueTypes: issueTypeFilter });
   } catch (error) {
-    if (error instanceof NoClosedSprintsError) {
+    if (error instanceof NoClosedSprintsError && squad.methodology === "sprint" && (await fetchOpenSprints(squad.boardId).catch(() => ({ active: null }))).active) {
+      // Regra: com sprint vigente, o Computador de Bordo já funciona (tempo real); a Visão Geral volta após a 1ª sprint concluída
+      if (!isBordo) redirect(`/dashboard/${encodeURIComponent(slug)}?view=bordo`);
+      const { wipRaw, r2Raw } = await ensureWipAndR2(squad);
+      data = buildDashboardFromRaw(squad, [], wipRaw, r2Raw, issueTypeFilter);
+      noClosedSprints = true;
+    } else if (error instanceof NoClosedSprintsError) {
       // Squad sem sprint concluída no próprio board (ex.: squad nova). Sprints de outro projeto não contam.
       return (
         <main className="min-h-screen p-4 lg:p-6">
@@ -107,8 +117,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
           </div>
         </main>
       );
-    }
-    if (error instanceof DataNotAvailableError) {
+    } else if (error instanceof DataNotAvailableError) {
       return (
         <main className="min-h-screen p-4 lg:p-6">
           <div className="mx-auto flex flex-col items-center justify-center py-20">
@@ -125,8 +134,9 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
         </main>
       );
     }
-    throw error;
+    else throw error;
   }
+  if (!data) notFound();
 
   // Sprints para o filtro (somente sprint squads). Regra: TODAS as sprints concluídas da R2 em diante
   // (R2, R3, R4…), sem limite de quantidade; R1 e sprints fora de release ficam de fora.
@@ -244,8 +254,13 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
 
         {/* Visão da squad + período apurado + filtros (16px do título, padrão entre blocos) */}
         <div className="mt-4">
-          <SquadViewTabs squadSlug={slug} active={isDesignMode ? "design" : isBordo ? "bordo" : "overview"} sprints={resolvedSearch.sprints} months={resolvedSearch.months} />
+          <SquadViewTabs squadSlug={slug} active={isDesignMode ? "design" : isBordo ? "bordo" : "overview"} sprints={resolvedSearch.sprints} months={resolvedSearch.months} onlyBordo={noClosedSprints} />
           {!isBordo && <p className="mt-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>{periodDates}</p>}
+          {noClosedSprints && (
+            <p className="mt-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+              A {squad.name} ainda não concluiu nenhuma sprint no board dela: a Visão Geral fica disponível após a primeira sprint concluída.
+            </p>
+          )}
         </div>
         <div className="mt-3 no-print">
           <PeriodSelector

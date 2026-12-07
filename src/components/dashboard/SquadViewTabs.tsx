@@ -8,6 +8,8 @@ interface SquadViewTabsProps {
   /** Período selecionado (sprints de squads Sprint ou meses de squads Kanban), mantido ao trocar de visão. */
   sprints?: string;
   months?: string;
+  /** Squad sem sprint concluída (com sprint em andamento): só o Computador de Bordo é clicável */
+  onlyBordo?: boolean;
 }
 
 /**
@@ -18,7 +20,7 @@ interface SquadViewTabsProps {
  * - Replanejados: em construção (bloqueado)
  * Ao trocar de visão o período é mantido; o filtro de tipos volta ao padrão da visão.
  */
-export default function SquadViewTabs({ squadSlug, active, sprints, months }: SquadViewTabsProps) {
+export default function SquadViewTabs({ squadSlug, active, sprints, months, onlyBordo = false }: SquadViewTabsProps) {
   const base = `/dashboard/${encodeURIComponent(squadSlug)}`;
   const href = (view: SquadView) => {
     const qs = new URLSearchParams();
@@ -46,6 +48,21 @@ export default function SquadViewTabs({ squadSlug, active, sprints, months }: Sq
     >
       {tabs.map((tab) => {
         const isActive = tab.view === active;
+        // Visão Geral e Design dependem de sprints concluídas: apagadas até a primeira ser concluída
+        if (onlyBordo && tab.view !== "bordo") {
+          return (
+            <span
+              key={tab.view}
+              role="link"
+              aria-disabled="true"
+              title="Disponível após a primeira sprint concluída da squad"
+              className={`${pill} cursor-not-allowed`}
+              style={{ color: "var(--tab-inactive-text)", opacity: 0.45 }}
+            >
+              {tab.label}
+            </span>
+          );
+        }
         return (
           <Link
             key={tab.view}
