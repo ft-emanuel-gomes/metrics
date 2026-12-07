@@ -35,6 +35,14 @@ export function squadAccessLevel(scope: SquadAccessScope, slug: string): SquadAc
   return "none";
 }
 
+/**
+ * A aba Apuração é restrita: só administradores e pessoas da lista "Acesso à Apuração" a veem. Quem tem a squad
+ * pelas roles do Jira NÃO vê a Apuração, a menos que também esteja na lista (apuracaoSquads cobre as squads ativas).
+ */
+export function canViewApuracao(scope: SquadAccessScope, slug: string): boolean {
+  return scope.isAdmin || scope.apuracaoSquads.includes(slug);
+}
+
 /** Pessoa da lista sem acesso completo a nenhuma squad: entra direto na Apuração da primeira squad. */
 export function isApuracaoOnly(scope: SquadAccessScope): boolean {
   return !scope.isAdmin && scope.allowedSquads.length === 0 && scope.apuracaoSquads.length > 0;
@@ -67,7 +75,7 @@ export function withoutMember(config: ApuracaoAccessConfig | null, accountId: st
   return { members: (config?.members ?? []).filter((m) => m.accountId !== accountId) };
 }
 
-/** Primeira squad da navega��o (value streams na ordem do cadastro, squads pelo nome); destino de quem s� v� a Apura��o. */
+/** Primeira squad da navega��o (value streams na ordem do cadastro, squads pelo nome); destino de quem s� v� a Apura��o. */
 export function firstNavSquad(nav: { squads: { slug: string }[] }[]): string | null {
   return nav[0]?.squads[0]?.slug ?? null;
 }

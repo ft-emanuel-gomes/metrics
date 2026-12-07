@@ -3,7 +3,7 @@ import { getSquad } from "@/services/squad-registry";
 import { DataNotAvailableError } from "@/adapters/sprint-adapter-db";
 import { NoClosedSprintsError } from "@/adapters/sprint-adapter";
 import { getAuthSession } from "@/services/auth-session";
-import { squadAccessLevel } from "@/lib/apuracao-access-rules";
+import { canViewApuracao, squadAccessLevel } from "@/lib/apuracao-access-rules";
 import { fetchClosedSprints, fetchOpenSprints } from "@/services/jira-sprints";
 import { getSprintNamer } from "@/services/sprint-display";
 import { displaySprintName, releaseNumber, sprintReleaseShort } from "@/lib/sprint-name";
@@ -67,6 +67,9 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   }
   // Lista "Acesso à Apuração": só a aba Apuração; qualquer outra visão volta para ela
   const apuracaoOnly = accessLevel === "apuracao";
+  const showApuracao = canViewApuracao(session, slug);
+  // Apuração restrita: quem não é admin nem está na lista volta para a visão da squad
+  if (resolvedSearch.view === "apuracao" && !showApuracao) redirect(`/dashboard/${encodeURIComponent(slug)}`);
   if (apuracaoOnly && resolvedSearch.view !== "apuracao") redirect(`/dashboard/${encodeURIComponent(slug)}?view=apuracao`);
 
   // Parse sprint IDs dos query params (se fornecidos)
@@ -278,7 +281,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
 
         {/* Visão da squad + período apurado + filtros (16px do título, padrão entre blocos) */}
         <div className="mt-4">
-          <SquadViewTabs squadSlug={slug} active={isDesignMode ? "design" : isBordo ? "bordo" : "overview"} sprints={resolvedSearch.sprints} months={resolvedSearch.months} onlyBordo={noClosedSprints} />
+          <SquadViewTabs squadSlug={slug} active={isDesignMode ? "design" : isBordo ? "bordo" : "overview"} sprints={resolvedSearch.sprints} months={resolvedSearch.months} onlyBordo={noClosedSprints} showApuracao={showApuracao} />
           {!isBordo && <p className="mt-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>{periodDates}</p>}
           {noClosedSprints && (
             <p className="mt-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>

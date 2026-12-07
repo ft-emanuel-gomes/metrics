@@ -12,6 +12,8 @@ interface SquadViewTabsProps {
   onlyBordo?: boolean;
   /** Pessoa com acesso só à Apuração (lista "Acesso à Apuração"): as demais abas não aparecem */
   apuracaoOnly?: boolean;
+  /** Aba Apuração visível só para administradores e pessoas da lista "Acesso à Apuração" */
+  showApuracao?: boolean;
 }
 
 /**
@@ -22,7 +24,7 @@ interface SquadViewTabsProps {
  * - Replanejados: em construção (bloqueado)
  * Ao trocar de visão o período é mantido; o filtro de tipos volta ao padrão da visão.
  */
-export default function SquadViewTabs({ squadSlug, active, sprints, months, onlyBordo = false, apuracaoOnly = false }: SquadViewTabsProps) {
+export default function SquadViewTabs({ squadSlug, active, sprints, months, onlyBordo = false, apuracaoOnly = false, showApuracao = true }: SquadViewTabsProps) {
   const base = `/dashboard/${encodeURIComponent(squadSlug)}`;
   const href = (view: SquadView) => {
     const qs = new URLSearchParams();
@@ -98,7 +100,7 @@ export default function SquadViewTabs({ squadSlug, active, sprints, months, only
         Replanejados
       </span>}
       {/* Apuração: consolidado da última release encerrada (precisa de sprint concluída) */}
-      {onlyBordo ? (
+      {!showApuracao ? null : onlyBordo ? (
         <span role="link" aria-disabled="true" title="Disponível após a primeira sprint concluída da squad" className={`${pill} cursor-not-allowed`} style={{ color: "var(--tab-inactive-text)", opacity: 0.45 }}>
           Apuração
         </span>

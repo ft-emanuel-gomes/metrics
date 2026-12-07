@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   canSeeInNav,
+  canViewApuracao,
   firstNavSquad,
   hasMember,
   isApuracaoOnly,
@@ -79,5 +80,16 @@ describe("lista de pessoas", () => {
   it("lista vazia ou inexistente não libera ninguém", () => {
     expect(hasMember(null, "ana")).toBe(false);
     expect(hasMember({ members: [] }, "ana")).toBe(false);
+  });
+});
+
+describe("canViewApuracao", () => {
+  it("administrador e pessoa da lista veem; quem só tem a squad pelo Jira não vê", () => {
+    expect(canViewApuracao(scope({ isAdmin: true }), "custodia")).toBe(true);
+    expect(canViewApuracao(scope({ apuracaoSquads: ALL }), "custodia")).toBe(true);
+    expect(canViewApuracao(scope({ allowedSquads: ["custodia"] }), "custodia")).toBe(false);
+    // na lista e com squad pelo Jira: vê a Apuração
+    expect(canViewApuracao(scope({ allowedSquads: ["custodia"], apuracaoSquads: ALL }), "custodia")).toBe(true);
+    expect(canViewApuracao(scope({}), "custodia")).toBe(false);
   });
 });
