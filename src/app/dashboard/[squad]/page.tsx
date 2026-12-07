@@ -98,11 +98,12 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
       <main className="min-h-screen p-4 lg:p-6">
         <div className="mx-auto">
           <div className="h-1 rounded mb-4" style={{ background: "linear-gradient(to right, var(--accent), var(--ds-color-primary-8))" }} />
-          <div className="flex items-start justify-between">
+          {/* Espaçamento padrão de 16px entre título, abas, filtro e Big Numbers (mesmo gap-4 dos cards) */}
+          <div className="flex items-center justify-between">
             <h1 className="text-xl font-medium" style={{ color: "var(--text-primary)" }}>{squad.name}</h1>
             <div className="no-print flex gap-2"><ThemeToggle /></div>
           </div>
-          <div className="mt-4">
+          <div className="mt-4 flex">
             <SquadViewTabs squadSlug={slug} active="apuracao" apuracaoOnly={apuracaoOnly} />
           </div>
           <ReleaseAssessmentView squadSlug={slug} />

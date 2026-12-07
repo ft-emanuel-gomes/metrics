@@ -49,7 +49,7 @@ export default function ReleaseAssessmentView({ squadSlug, issueType }: { squadS
   const count = a?.sprints.length ?? 0;
 
   return (
-    <div className="mt-5 flex flex-col gap-4">
+    <div className="mt-4 flex flex-col gap-4">
       {/* Filtro de Release no mesmo padrão dos filtros da Visão Geral (botão em pílula, escolha única) */}
       <div className="flex flex-wrap items-center gap-2">
         {data && data.releases.length > 0 && (
