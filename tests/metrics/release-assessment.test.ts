@@ -27,9 +27,8 @@ describe("apuração da release", () => {
     expect(a.throughput).toBe(65);
     expect(a.cycleTimeMedian).toBe(21); // 15,18,20,22,25,30 → (20+22)/2 = 21
     expect([a.bugs, a.subBugs]).toEqual([4, 8]);
-    // Sprint sem defeito medido conta como 0
-    expect(a.bugMedian).toBe(1); // 0,0,0,2,3,5 → (0+2)/2 = 1
-    expect(a.subBugMedian).toBe(2); // 0,0,1,2,4,6 → (1+2)/2 = 1,5 → 2
-    expect(a.defectsMedian).toBe(4); // 0,1,3,4,5,6 → (3+4)/2 = 3,5 → 4
+    expect(a.bugMedian).toBe(3); // 2,3,5
+    expect(a.subBugMedian).toBe(3); // 1,2,4,6 → (2+4)/2 = 3
+    expect(a.defectsMedian).toBe(4); // 1,3,4,5,6 → valor do meio
   });
 });

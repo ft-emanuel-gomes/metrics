@@ -3,7 +3,7 @@
  * release encerrada numa visão só.
  * - Cycle Time da release = MEDIANA dos P85 das sprints (o P85 de cada sprint é o mesmo da Visão Geral).
  * - Correção de defeitos = MEDIANA dos P85 de correção por sprint (Bug, Sub-bug e os dois juntos), mesma regra do
- *   Cycle Time de correção da Visão Geral. Sprint sem defeito medido conta como 0 dia na mediana (regra de 07/12/2026).
+ *   Cycle Time de correção da Visão Geral. Sprint sem defeito medido fica fora da mediana daquele tipo.
  * - Volumes (Vazão, Bugs, Sub-bugs) = soma das sprints (cada card/defeito já conta numa sprint só).
  * - Mediana com quantidade par = média dos dois do meio, arredondada para CIMA (mesmo critério do P85).
  */
@@ -50,9 +50,8 @@ export function buildReleaseAssessment(sprints: AssessmentSprintInput[]): Releas
     cycleTimeMedian: medianRoundUp(sprints.map((s) => s.cycleTimeP85)),
     bugs: sum("bugs"),
     subBugs: sum("subBugs"),
-    // Sprint sem defeito medido = 0 na mediana de correção
-    bugMedian: medianRoundUp(sprints.map((s) => s.bugP85 ?? 0)),
-    subBugMedian: medianRoundUp(sprints.map((s) => s.subBugP85 ?? 0)),
-    defectsMedian: medianRoundUp(sprints.map((s) => s.defectsP85 ?? 0)),
+    bugMedian: medianRoundUp(sprints.map((s) => s.bugP85)),
+    subBugMedian: medianRoundUp(sprints.map((s) => s.subBugP85)),
+    defectsMedian: medianRoundUp(sprints.map((s) => s.defectsP85)),
   };
 }

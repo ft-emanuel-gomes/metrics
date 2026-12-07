@@ -116,7 +116,7 @@ export default function ReleaseAssessmentView({ squadSlug, issueType }: { squadS
                       <td className="py-1.5 pr-3 text-right">{days(s.cycleTimeP85)}</td>
                       <td className="py-1.5 pr-3 text-right">{s.bugs}</td>
                       <td className="py-1.5 pr-3 text-right">{s.subBugs}</td>
-                      <td className="py-1.5 text-right">{days(s.defectsP85 ?? 0)}</td>
+                      <td className="py-1.5 text-right">{days(s.defectsP85)}</td>
                     </tr>
                   ))}
                   <tr className="border-t font-semibold" style={{ borderColor: "var(--ds-color-container-divider-card)", color: "var(--ds-color-content-title)" }}>
@@ -133,7 +133,7 @@ export default function ReleaseAssessmentView({ squadSlug, issueType }: { squadS
             </div>
             <p className="mt-3 text-[11px] leading-relaxed t-muted">
               Cycle Time e correção de defeitos da release = mediana dos P85 das sprints (com número par de sprints, média dos dois do meio, arredondada para cima).
-              Sprint sem defeito medido conta como 0 dia na mediana de correção. Os números de cada sprint são os mesmos da Visão Geral; o filtro de Tipos vale para Vazão e Cycle Time.
+              Sprint sem defeito medido fica fora da mediana de correção. Os números de cada sprint são os mesmos da Visão Geral; o filtro de Tipos vale para Vazão e Cycle Time.
             </p>
           </section>
         </>
