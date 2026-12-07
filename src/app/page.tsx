@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { listSquads } from "@/services/squad-registry";
+import { listNav, listSquads } from "@/services/squad-registry";
+import { canSeeInNav, firstNavSquad } from "@/lib/apuracao-access-rules";
 import type { SquadConfig } from "@/config/squads";
 
 /** Só os campos da squad (sem auditoria do cadastro) para o componente do navegador. */
@@ -18,6 +19,11 @@ import { getAuthSession } from "@/services/auth-session";
 export default async function HomePage() {
   const session = await getAuthSession();
   if (!session) redirect("/login");
+  // Quem só tem acesso à Apuração vai direto para a Apuração da primeira squad da navegação
+  if (session.apuracaoOnly) {
+    const first = firstNavSquad(await listNav((slug) => canSeeInNav(session, slug)));
+    if (first) redirect(`/dashboard/${encodeURIComponent(first)}?view=apuracao`);
+  }
 
   // Squads ativas do cadastro (Central Administrativa), na ordem do cadastro
   const allSquads = await listSquads();

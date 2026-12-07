@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { publicUrl } from "@/lib/public-url";
 import { validateUserByAccountId, generateToken } from "@/services/auth-service";
+import { isApuracaoMember } from "@/services/apuracao-access";
 import { createDeviceSession, deleteDeviceSession } from "@/services/auth-tokens";
 import { DEVICE_COOKIE, setDeviceCookie, setSessionCookie } from "@/lib/auth-cookies";
 
@@ -85,7 +86,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(publicUrl("/login?error=no_permissions", request));
     }
 
-    if (user.allowedSquads.length === 0) {
+    // Sem squad pelas roles: só entra quem está na lista "Acesso à Apuração"
+    if (user.allowedSquads.length === 0 && !user.isAdmin && !(await isApuracaoMember(user.accountId))) {
       return NextResponse.redirect(publicUrl("/login?error=no_squads", request));
     }
 

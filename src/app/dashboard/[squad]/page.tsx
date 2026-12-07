@@ -3,6 +3,7 @@ import { getSquad } from "@/services/squad-registry";
 import { DataNotAvailableError } from "@/adapters/sprint-adapter-db";
 import { NoClosedSprintsError } from "@/adapters/sprint-adapter";
 import { getAuthSession } from "@/services/auth-session";
+import { squadAccessLevel } from "@/lib/apuracao-access-rules";
 import { fetchClosedSprints, fetchOpenSprints } from "@/services/jira-sprints";
 import { getSprintNamer } from "@/services/sprint-display";
 import { displaySprintName, releaseNumber, sprintReleaseShort } from "@/lib/sprint-name";
@@ -60,9 +61,13 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   // Verificar permissão do usuário para esta squad
   const session = await getAuthSession();
   if (!session) redirect("/login");
-  if (!session.isAdmin && !session.allowedSquads.includes(slug)) {
+  const accessLevel = squadAccessLevel(session, slug);
+  if (accessLevel === "none") {
     notFound(); // Sem permissão — tratar como não encontrado
   }
+  // Lista "Acesso à Apuração": só a aba Apuração; qualquer outra visão volta para ela
+  const apuracaoOnly = accessLevel === "apuracao";
+  if (apuracaoOnly && resolvedSearch.view !== "apuracao") redirect(`/dashboard/${encodeURIComponent(slug)}?view=apuracao`);
 
   // Parse sprint IDs dos query params (se fornecidos)
   const requestedSprintIds = resolvedSearch.sprints
@@ -95,7 +100,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
             <div className="no-print flex gap-2"><ThemeToggle /></div>
           </div>
           <div className="mt-4">
-            <SquadViewTabs squadSlug={slug} active="apuracao" />
+            <SquadViewTabs squadSlug={slug} active="apuracao" apuracaoOnly={apuracaoOnly} />
           </div>
           <ReleaseAssessmentView squadSlug={slug} />
         </div>

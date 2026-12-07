@@ -7,6 +7,7 @@
  * conteúdo de JWT (mesmo vencido) nunca identificam a pessoa.
  */
 import { validateUserByAccountId, type AuthUser } from "./auth-service";
+import { isApuracaoMember } from "./apuracao-access";
 import {
   deleteDeviceSession,
   fetchAtlassianAccountId,
@@ -45,6 +46,6 @@ export async function resumeDeviceSession(deviceToken: string | undefined): Prom
 
   const user = await validateUserByAccountId(accountId, device.email);
   if (!user) return { ok: false, reason: "USER_NOT_FOUND" };
-  if (user.allowedSquads.length === 0) return { ok: false, reason: "NO_PERMISSIONS" };
+  if (user.allowedSquads.length === 0 && !user.isAdmin && !(await isApuracaoMember(user.accountId))) return { ok: false, reason: "NO_PERMISSIONS" };
   return { ok: true, user };
 }

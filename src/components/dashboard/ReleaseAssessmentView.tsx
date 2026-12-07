@@ -11,12 +11,11 @@ const fmtIso = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day:
 const fmtDay = (ymd: string) => { const [y, m, d] = ymd.split("-"); return `${d}/${m}/${y}`; };
 const days = (n: number | null) => (n === null ? "—" : `${n} ${n === 1 ? "dia" : "dias"}`);
 
-function Kpi({ label, value, hint }: { label: string; value: string; hint: string }) {
+function Kpi({ label, value }: { label: string; value: string }) {
   return (
     <div className="theme-section min-w-0">
       <p className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--ds-color-content-caption)" }}>{label}</p>
       <p className="mt-1 text-2xl font-medium leading-tight" style={{ color: "var(--ds-color-content-title)" }}>{value}</p>
-      <p className="mt-1 text-[11px] t-muted">{hint}</p>
     </div>
   );
 }
@@ -86,10 +85,10 @@ export default function ReleaseAssessmentView({ squadSlug, issueType }: { squadS
       {state === "ok" && a && count > 0 && (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Kpi label="Cycle Time P85" value={days(a.cycleTimeP85)} hint={`P85 dos ${a.cycleTimeSample} cards concluídos nas ${count} sprints · Vazão ${a.throughput}`} />
-            <Kpi label="Bugs concluídos" value={String(a.bugs)} hint={`Correção P85: ${days(a.bugP85)}`} />
-            <Kpi label="Sub-bugs concluídos" value={String(a.subBugs)} hint={`Correção P85: ${days(a.subBugP85)}`} />
-            <Kpi label="Correção de defeitos P85" value={days(a.defectsP85)} hint={`Bugs e Sub-bugs juntos · ${a.defectsSample} defeitos medidos`} />
+            <Kpi label="Cycle Time P85" value={days(a.cycleTimeP85)} />
+            <Kpi label="Bugs concluídos" value={String(a.bugs)} />
+            <Kpi label="Sub-bugs concluídos" value={String(a.subBugs)} />
+            <Kpi label="Tempo de correção" value={days(a.defectsP85)} />
           </div>
 
           <section className="theme-section">
@@ -104,7 +103,7 @@ export default function ReleaseAssessmentView({ squadSlug, issueType }: { squadS
                     <th className="py-1.5 pr-3 text-right font-semibold">Cycle Time P85</th>
                     <th className="py-1.5 pr-3 text-right font-semibold">Bugs</th>
                     <th className="py-1.5 pr-3 text-right font-semibold">Sub-bugs</th>
-                    <th className="py-1.5 text-right font-semibold">Correção P85</th>
+                    <th className="py-1.5 text-right font-semibold">Tempo de correção</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -123,17 +122,14 @@ export default function ReleaseAssessmentView({ squadSlug, issueType }: { squadS
                     <td className="py-1.5 pr-3">Release</td>
                     <td className="py-1.5 pr-3 t-secondary">{count} sprints</td>
                     <td className="py-1.5 pr-3 text-right">{a.throughput}</td>
-                    <td className="py-1.5 pr-3 text-right">{days(a.cycleTimeP85)} <span className="text-[10px] font-normal t-muted">P85 da release</span></td>
+                    <td className="py-1.5 pr-3 text-right">{days(a.cycleTimeP85)}</td>
                     <td className="py-1.5 pr-3 text-right">{a.bugs}</td>
                     <td className="py-1.5 pr-3 text-right">{a.subBugs}</td>
-                    <td className="py-1.5 text-right">{days(a.defectsP85)} <span className="text-[10px] font-normal t-muted">P85 da release</span></td>
+                    <td className="py-1.5 text-right">{days(a.defectsP85)}</td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <p className="mt-3 text-[11px] leading-relaxed t-muted">
-              Cycle Time e correção de defeitos da release = P85 de todos os itens concluídos nas sprints da release, juntos (mesma regra do P85 da Visão Geral). Bugs e Sub-bugs = total concluído. Os números de cada sprint são os mesmos da Visão Geral; o filtro de Tipos vale para Vazão e Cycle Time.
-            </p>
           </section>
         </>
       )}

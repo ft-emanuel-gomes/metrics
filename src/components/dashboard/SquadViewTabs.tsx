@@ -10,6 +10,8 @@ interface SquadViewTabsProps {
   months?: string;
   /** Squad sem sprint concluída (com sprint em andamento): só o Computador de Bordo é clicável */
   onlyBordo?: boolean;
+  /** Pessoa com acesso só à Apuração (lista "Acesso à Apuração"): as demais abas não aparecem */
+  apuracaoOnly?: boolean;
 }
 
 /**
@@ -20,7 +22,7 @@ interface SquadViewTabsProps {
  * - Replanejados: em construção (bloqueado)
  * Ao trocar de visão o período é mantido; o filtro de tipos volta ao padrão da visão.
  */
-export default function SquadViewTabs({ squadSlug, active, sprints, months, onlyBordo = false }: SquadViewTabsProps) {
+export default function SquadViewTabs({ squadSlug, active, sprints, months, onlyBordo = false, apuracaoOnly = false }: SquadViewTabsProps) {
   const base = `/dashboard/${encodeURIComponent(squadSlug)}`;
   const href = (view: SquadView) => {
     const qs = new URLSearchParams();
@@ -36,11 +38,13 @@ export default function SquadViewTabs({ squadSlug, active, sprints, months, only
   };
 
   const pill = "rounded-full px-4 py-1.5 text-[12px] font-semibold transition-colors";
-  const tabs: { view: SquadView; label: string }[] = [
-    { view: "overview", label: "Visão Geral" },
-    { view: "bordo", label: "Computador de Bordo" },
-    { view: "design", label: "Design" },
-  ];
+  const tabs: { view: SquadView; label: string }[] = apuracaoOnly
+    ? []
+    : [
+        { view: "overview", label: "Visão Geral" },
+        { view: "bordo", label: "Computador de Bordo" },
+        { view: "design", label: "Design" },
+      ];
 
   return (
     <nav
@@ -80,7 +84,7 @@ export default function SquadViewTabs({ squadSlug, active, sprints, months, only
           </Link>
         );
       })}
-      <span
+      {!apuracaoOnly && <span
         role="link"
         aria-disabled="true"
         title="Em construção"
@@ -92,7 +96,7 @@ export default function SquadViewTabs({ squadSlug, active, sprints, months, only
           <path d="M8 11V7a4 4 0 0 1 8 0v4" strokeLinecap="round" />
         </svg>
         Replanejados
-      </span>
+      </span>}
       {/* Apuração: consolidado da última release encerrada (precisa de sprint concluída) */}
       {onlyBordo ? (
         <span role="link" aria-disabled="true" title="Disponível após a primeira sprint concluída da squad" className={`${pill} cursor-not-allowed`} style={{ color: "var(--tab-inactive-text)", opacity: 0.45 }}>
