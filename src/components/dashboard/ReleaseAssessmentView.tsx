@@ -50,8 +50,7 @@ export default function ReleaseAssessmentView({ squadSlug, issueType }: { squadS
   return (
     <div className="mt-5 flex flex-col gap-4">
       <section className="theme-section">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">Apuração da release{rel ? ` — ${rel.name}` : ""}</h3>
+        <div className="flex flex-wrap items-center justify-end gap-3">
           {data && data.releases.length > 0 && (
             <label className="flex items-center gap-1.5 text-[11px] font-semibold t-secondary">
               Release
@@ -68,18 +67,12 @@ export default function ReleaseAssessmentView({ squadSlug, issueType }: { squadS
             </label>
           )}
         </div>
-        <p className="mt-2 text-[11px] t-muted">
+        {(state !== "ok" || !rel || count === 0) && <p className="mt-2 text-[11px] t-muted">
           {state === "loading" && "Consolidando as sprints da release…"}
           {state === "error" && message}
           {state === "ok" && !rel && "Ainda não há release encerrada para apurar."}
           {state === "ok" && rel && count === 0 && `A squad não teve sprints concluídas na ${rel.name.split(" - ")[0]}.`}
-          {state === "ok" && rel && count > 0 && (
-            <>
-              {count} {count === 1 ? "sprint concluída" : "sprints concluídas"} na release ({fmtDay(rel.startDate)} a {fmtDay(rel.releaseDate)}):{" "}
-              {a!.sprints.map((s) => s.name).join(", ")}.
-            </>
-          )}
-        </p>
+        </p>}
       </section>
 
       {state === "ok" && a && count > 0 && (
