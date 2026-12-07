@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-export type SquadView = "overview" | "bordo" | "design";
+export type SquadView = "overview" | "bordo" | "design" | "apuracao";
 
 interface SquadViewTabsProps {
   squadSlug: string;
@@ -28,6 +28,8 @@ export default function SquadViewTabs({ squadSlug, active, sprints, months, only
     if (view !== "bordo" && sprints) qs.set("sprints", sprints);
     if (view !== "bordo" && months) qs.set("months", months);
     if (view === "bordo") qs.set("view", "bordo");
+    // Apuração é sempre a release encerrada (seletor próprio): não leva o período
+    if (view === "apuracao") { qs.delete("sprints"); qs.delete("months"); qs.set("view", "apuracao"); }
     if (view === "design") qs.set("issueType", "Design");
     const s = qs.toString();
     return s ? `${base}?${s}` : base;
@@ -91,6 +93,21 @@ export default function SquadViewTabs({ squadSlug, active, sprints, months, only
         </svg>
         Replanejados
       </span>
+      {/* Apuração: consolidado da última release encerrada (precisa de sprint concluída) */}
+      {onlyBordo ? (
+        <span role="link" aria-disabled="true" title="Disponível após a primeira sprint concluída da squad" className={`${pill} cursor-not-allowed`} style={{ color: "var(--tab-inactive-text)", opacity: 0.45 }}>
+          Apuração
+        </span>
+      ) : (
+        <Link
+          href={href("apuracao")}
+          aria-current={active === "apuracao" ? "page" : undefined}
+          className={`${pill} ${active === "apuracao" ? "" : "hover:opacity-80"}`}
+          style={{ background: active === "apuracao" ? "var(--tab-active-bg)" : "transparent", color: active === "apuracao" ? "var(--tab-active-text)" : "var(--tab-inactive-text)" }}
+        >
+          Apuração
+        </Link>
+      )}
     </nav>
   );
 }

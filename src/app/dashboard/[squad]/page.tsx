@@ -40,6 +40,7 @@ import ExportButton from "@/components/dashboard/ExportButton";
 import AdminDashboardMenu from "@/components/dashboard/AdminDashboardMenu";
 import ThemeToggle from "@/components/ui/ThemeToggle";
 import SquadViewTabs from "@/components/dashboard/SquadViewTabs";
+import ReleaseAssessmentView from "@/components/dashboard/ReleaseAssessmentView";
 import { formatFullDate } from "@/lib/utils";
 
 // Desabilitar cache do Next.js (dados dinâmicos com filtros)
@@ -83,6 +84,24 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   const isDesignMode = issueTypeFilter.length === 1 && issueTypeFilter[0] === "Design";
   // Computador de Bordo (?view=bordo): sprint vigente em tempo real, só Engenharia
   const isBordo = resolvedSearch.view === "bordo" && !isDesignMode;
+  // Apuração (?view=apuracao): consolidado da release encerrada; não precisa montar a Visão Geral
+  if (resolvedSearch.view === "apuracao") {
+    return (
+      <main className="min-h-screen p-4 lg:p-6">
+        <div className="mx-auto">
+          <div className="h-1 rounded mb-4" style={{ background: "linear-gradient(to right, var(--accent), var(--ds-color-primary-8))" }} />
+          <div className="flex items-start justify-between">
+            <h1 className="text-xl font-medium" style={{ color: "var(--text-primary)" }}>{squad.name}</h1>
+            <div className="no-print flex gap-2"><ThemeToggle /></div>
+          </div>
+          <div className="mt-4">
+            <SquadViewTabs squadSlug={slug} active="apuracao" />
+          </div>
+          <ReleaseAssessmentView squadSlug={slug} />
+        </div>
+      </main>
+    );
+  }
 
   // Buscar dados: S3 raw (com filtros server-side), fallback Jira on-demand
   // Mesma montagem de dados da exportação (PDF): ver src/services/dashboard-data.ts
