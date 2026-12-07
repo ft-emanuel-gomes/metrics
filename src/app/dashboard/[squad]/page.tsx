@@ -268,7 +268,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
       <div className="mx-auto">
         {/* Header */}
         <div className="h-1 rounded mb-4" style={{ background: "linear-gradient(to right, var(--accent), var(--ds-color-primary-8))" }} />
-        <div className="flex items-start justify-between">
+        <div className="flex items-center justify-between">
           <h1 className="text-xl font-medium" style={{ color: "var(--text-primary)" }}>
             {squad.name}
           </h1>
@@ -280,17 +280,22 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
           </div>
         </div>
 
-        {/* Visão da squad + período apurado + filtros (16px do título, padrão entre blocos) */}
-        <div className="mt-4">
+        {/* Espaçamento padrão de 16px entre blocos (título, abas, filtros, conteúdo), o mesmo gap-4 dos cards.
+            Textos de apoio (período apurado, última atualização) ficam a 8px do bloco a que pertencem. */}
+        <div className="mt-4 flex">
           <SquadViewTabs squadSlug={slug} active={isDesignMode ? "design" : isBordo ? "bordo" : "overview"} sprints={resolvedSearch.sprints} months={resolvedSearch.months} onlyBordo={noClosedSprints} showApuracao={showApuracao} />
-          {!isBordo && <p className="mt-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>{periodDates}</p>}
+        </div>
+        {(!isBordo || noClosedSprints) && (
+        <div className="mt-4">
+          {!isBordo && <p className="text-xs" style={{ color: "var(--text-secondary)" }}>{periodDates}</p>}
           {noClosedSprints && (
-            <p className="mt-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+            <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
               A {squad.name} ainda não concluiu nenhuma sprint no board dela: a Visão Geral fica disponível após a primeira sprint concluída.
             </p>
           )}
         </div>
-        <div className="mt-3 no-print">
+        )}
+        <div className={`${!isBordo || noClosedSprints ? "mt-2" : "mt-4"} no-print`}>
           <PeriodSelector
             methodology={squad.methodology}
             availableSprints={availableSprints}
@@ -307,7 +312,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
           <>
             {/* Computador de Bordo: tudo da sprint vigente, em tempo real */}
             {/* Resumo executivo: Features priorizadas, avanço e bloqueios (primeira leitura do fórum) */}
-            <div className="mt-5">
+            <div className="mt-4">
               <SprintExecutive squadSlug={slug} issueType={issueTypeParam} releaseProgress={data.r2Progress} />
             </div>
             <div className="mt-4">
@@ -370,7 +375,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
               <>
                 {/* Progresso da Release fica no Resumo executivo (Computador de Bordo) */}
                 {/* Esquerda: Cycle Time e Vazão por sprint; direita: Vazão × Cycle Time e Ocupação */}
-                <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <CycleTimeChart periodMetrics={data.periodMetrics} stakeholderNote={data.stakeholderNote} />
                   <ThroughputVsCycleTime periodMetrics={data.periodMetrics} />
                 </div>
