@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import ThemedLogo from "@/components/ui/ThemedLogo";
+import LogoutButton from "@/components/home/LogoutButton";
 import type { NavGroup } from "@/lib/squad-registry-rules";
 
 /**
@@ -78,6 +79,10 @@ export default function Sidebar({ nav }: { nav: NavGroup[] }) {
         <Link href="/" className="ds-nav-item">
           ← Voltar ao início
         </Link>
+        {/* Sair em toda visão da squad (quem só vê a Apuração não tem outra saída) */}
+        <div className="mt-2 px-1">
+          <LogoutButton />
+        </div>
       </div>
     </aside>
   );
