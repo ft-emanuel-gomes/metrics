@@ -5,7 +5,7 @@
 import { listSquads } from "../src/services/squad-registry";
 import { fetchActiveSprint } from "../src/services/jira-sprints";
 import { resolveWindowStartMs } from "../src/services/live-sprint-metrics";
-import { fetchDesignOutsideSprint, fetchSprintScopedCompleted } from "../src/services/jira-search";
+import { fetchExemptOutsideSprint, fetchSprintScopedCompleted } from "../src/services/jira-search";
 import { calculateCycleTimeP85 } from "../src/metrics/cycle-time";
 
 const br = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }).slice(0, 17);
@@ -18,7 +18,7 @@ const br = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "A
     const win = await resolveWindowStartMs(squad.boardId, active);
     const now = Date.now() + 60_000;
     const inSprint = await fetchSprintScopedCompleted(squad.project, active.id, win, now, false);
-    const design = await fetchDesignOutsideSprint(squad.project, win, now, new Set(inSprint.map((i) => i.key)), false);
+    const design = await fetchExemptOutsideSprint(squad.project, win, now, new Set(inSprint.map((i) => i.key)), false);
     total += design.length;
     const ct = calculateCycleTimeP85(design);
     console.log(`${squad.name.padEnd(30)} ${active.name.padEnd(20)} Design fora da sprint: ${design.length}${design.length ? ` | CT P85 do grupo ${ct.p85 ?? "—"}d | ${design.map((d) => `${d.key} (${br(d.transitions.at(-1)?.timestamp ?? "")})`).join(", ")}` : ""}`);

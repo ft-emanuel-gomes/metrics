@@ -1,11 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
-  correctHistoricalCompleted,
   countsInSprint,
   lastDoneAtMs,
   latestSprintIdOf,
   normalizeCanceledThenDone,
-  pickDesignOutsideSprint,
+  pickExemptOutsideSprint,
   usesSprintScopedRule,
   windowStartFromCloses,
 } from "../../src/metrics/sprint-scope";
@@ -33,40 +32,6 @@ describe("janela da sprint", () => {
   it("regra full vale para sprints iniciadas a partir de 01/12/2026 (Brasília)", () => {
     expect(usesSprintScopedRule("2026-12-01T03:00:00Z")).toBe(true);
     expect(usesSprintScopedRule("2026-12-01T02:59:00Z")).toBe(false);
-  });
-});
-
-describe("correção do histórico: cada card numa sprint só", () => {
-  // Sprint 1: 05/05 14:34 → 19/05 14:20; Sprint 2: janela 19/05 14:20 → 02/06 14:24
-  const s1 = { start: t("2026-05-05T14:34:00Z"), end: t("2026-05-19T14:20:00Z") };
-  const s2 = { start: t("2026-05-19T14:20:00Z"), end: t("2026-06-02T14:24:00Z") };
-
-  it("dia de virada: concluído antes do fechamento fica só na sprint que fechou", () => {
-    const lc183 = card("LC-183", "2026-05-19T12:03:00Z");
-    expect(correctHistoricalCompleted([lc183], [], s1.start, s1.end).map((c) => c.key)).toEqual(["LC-183"]);
-    expect(correctHistoricalCompleted([lc183], [], s2.start, s2.end)).toEqual([]);
-  });
-
-  it("concluído entre o fechamento e a abertura da seguinte vai para a seguinte (se estiver nela)", () => {
-    const c = card("CS-1", "2026-05-19T15:00:00Z");
-    expect(correctHistoricalCompleted([c], [], s1.start, s1.end)).toEqual([]);
-    expect(correctHistoricalCompleted([], [c], s2.start, s2.end).map((x) => x.key)).toEqual(["CS-1"]);
-  });
-
-  it("card reaberto conta só na sprint da ÚLTIMA conclusão", () => {
-    const c = card("BK-393", "2026-05-10T10:00:00Z", "2026-05-25T10:00:00Z");
-    expect(correctHistoricalCompleted([c], [], s1.start, s1.end)).toEqual([]);
-    expect(correctHistoricalCompleted([c], [], s2.start, s2.end).map((x) => x.key)).toEqual(["BK-393"]);
-  });
-
-  it("card numa sprint só e concluído dentro dela não muda; sem repetir quando vem nas duas bases", () => {
-    const c = card("RV-9", "2026-05-12T10:00:00Z");
-    expect(correctHistoricalCompleted([c], [c], s1.start, s1.end).map((x) => x.key)).toEqual(["RV-9"]);
-  });
-
-  it("cancelado por engano na base da época não entra pela janela (só pela regra da última sprint)", () => {
-    const c = { ...card("RF-1094", "2026-05-25T10:00:00Z"), reopenedFromCanceled: true };
-    expect(correctHistoricalCompleted([c], [], s2.start, s2.end)).toEqual([]);
   });
 });
 
@@ -108,22 +73,23 @@ describe("cancelado por engano e depois concluído", () => {
   });
 });
 
-describe("Design fora de sprint conta pelo período (regra de 07/12/2026)", () => {
+describe("Design e Kaizen fora de sprint contam pelo período (regra de 07/12/2026)", () => {
   const win = { start: t("2026-12-01T12:00:00Z"), end: t("2026-12-14T12:00:00Z") };
   const issue = (key: string, issueType: string, done: string) => ({ key, issueType, transitions: [{ timestamp: done, toStatus: "Concluído" }] });
-  it("entra só Design, concluído na janela e que não está entre os cards da sprint", () => {
-    const got = pickDesignOutsideSprint(
+  it("entram Design e Kaizen concluídos na janela e fora dos cards da sprint; os demais tipos não", () => {
+    const got = pickExemptOutsideSprint(
       [
         issue("RF-1058", "Design", "2026-12-03T10:00:00Z"), // entra
+        issue("ED-2", "Kaizen", "2026-12-04T10:00:00Z"), // entra
         issue("RF-9", "Design", "2026-12-03T10:00:00Z"), // já conta na sprint
-        issue("RF-1", "História", "2026-12-03T10:00:00Z"), // não é Design
+        issue("RF-1", "Story", "2026-12-03T10:00:00Z"), // outro tipo, fora de sprint: não conta
         issue("RF-2", "Design", "2026-11-20T10:00:00Z"), // antes da janela
-        issue("RF-3", "Design", "2026-12-20T10:00:00Z"), // depois do encerramento
+        issue("RF-3", "Kaizen", "2026-12-20T10:00:00Z"), // depois do encerramento
       ],
       new Set(["RF-9"]),
       win.start,
       win.end
     );
-    expect(got.map((i) => i.key)).toEqual(["RF-1058"]);
+    expect(got.map((i) => i.key)).toEqual(["RF-1058", "ED-2"]);
   });
 });

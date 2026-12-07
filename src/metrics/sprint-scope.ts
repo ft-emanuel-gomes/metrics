@@ -1,12 +1,11 @@
 /**
- * Regra "full" das métricas da sprint (Vazão, Cycle Time e Eficiência de Fluxo), decidida em 01/12/2026:
- * contam SOMENTE os cards que estão na sprint no Jira (campo Sprint), com status atual Concluído e concluídos
- * dentro da janela da sprint: do fechamento da sprint anterior (sem limite de intervalo) até o encerramento
- * (sprint vigente: agora). Card que não fechou numa sprint e foi concluído na seguinte conta na seguinte (o Jira
- * o leva para ela). É a mesma base dos "Concluídos" do Burndown, então os dois sempre batem.
+ * Regra "full" das métricas da sprint (Vazão, Cycle Time e Eficiência de Fluxo), decidida em 01/12/2026 e estendida a
+ * TODO o histórico em 07/12/2026: contam SOMENTE os cards que estão na sprint no Jira (campo Sprint), com status atual
+ * Concluído e concluídos dentro da janela da sprint: do fechamento da sprint anterior (sem limite de intervalo) até o
+ * encerramento (sprint vigente: agora). Card que não fechou numa sprint e foi concluído na seguinte conta na seguinte
+ * (o Jira o leva para ela). É a mesma base dos "Concluídos" do Burndown, então os dois sempre batem.
  *
- * Vale a partir das sprints INICIADAS em 01/12/2026 (horário de Brasília). Sprints anteriores (já encerradas)
- * mantêm a regra da época: concluídos no período, sem exigir que estejam na sprint.
+ * Exceção: Design e Kaizen contam mesmo fora de sprint, pelo período (OUTSIDE_SPRINT_TYPES).
  */
 
 import { CYCLE_TIME_END_STATUSES } from "@/config/status-mapping";
@@ -93,38 +92,22 @@ export function windowStartFromCloses(startMs: number, others: { startDate: stri
 }
 
 /**
- * Correção do histórico (sprints anteriores à regra full): cada card conta numa sprint só, a da sua ÚLTIMA
- * conclusão. Une a base da época com os cards da sprint e mantém só os concluídos dentro da janela.
- * Tira duplicatas (dia de virada, card reaberto) e leva para a sprint seguinte o concluído entre o fechamento
- * e a abertura dela (só se estiver nela no Jira). Card numa sprint só e concluído dentro dela não muda.
+ * Tipos que contam MESMO FORA de sprint (regra de 07/12/2026): não são planejados em sprint, então contam pelo período
+ * (concluídos dentro da janela da sprint). Os demais tipos só contam se estiverem na sprint no Jira.
  */
-export function correctHistoricalCompleted<
-  T extends { key: string; transitions: { timestamp: string; toStatus: string }[]; reopenedFromCanceled?: boolean }
->(legacy: T[], inSprint: T[], windowStartMs: number, endMs: number): T[] {
-  // `inSprint` já vem filtrado pela regra (countsInSprint). Da base da época só entra o card comum concluído na
-  // janela; o cancelado por engano só conta pela regra da última sprint (vem de inSprint).
-  const byKey = new Map<string, T>();
-  for (const i of inSprint) byKey.set(i.key, i);
-  for (const i of legacy) {
-    if (byKey.has(i.key) || i.reopenedFromCanceled) continue;
-    if (doneWithinWindow(i.transitions, windowStartMs, endMs)) byKey.set(i.key, i);
-  }
-  return [...byKey.values()];
-}
+export const OUTSIDE_SPRINT_TYPES = ["Design", "Kaizen"] as const;
 
-/**
- * Design concluído FORA de sprint (regra de 07/12/2026): Design não é planejado em sprint, então conta pelo período,
- * mesmo na regra full. Entra o Design que NÃO está entre os cards da sprint e foi concluído dentro da janela.
- */
-export function pickDesignOutsideSprint<T extends { key: string; issueType: string; transitions: { timestamp: string; toStatus: string }[] }>(
+/** Card dos tipos que contam fora de sprint, concluído na janela e que NÃO está entre os cards da sprint. */
+export function pickExemptOutsideSprint<T extends { key: string; issueType: string; transitions: { timestamp: string; toStatus: string }[] }>(
   candidates: T[],
   inSprintKeys: Set<string>,
   windowStartMs: number,
   endMs: number
 ): T[] {
-  return candidates.filter((i) => i.issueType === "Design" && !inSprintKeys.has(i.key) && doneWithinWindow(i.transitions, windowStartMs, endMs));
+  return candidates.filter(
+    (i) => (OUTSIDE_SPRINT_TYPES as readonly string[]).includes(i.issueType) && !inSprintKeys.has(i.key) && doneWithinWindow(i.transitions, windowStartMs, endMs)
+  );
 }
-
 /** Concluído dentro da janela da sprint [início da janela, encerramento]. */
 export function doneWithinWindow(transitions: { timestamp: string; toStatus: string }[], windowStartMs: number, endMs: number): boolean {
   const d = lastDoneAtMs(transitions);

@@ -14,7 +14,7 @@ import {
   fetchR2Epics,
   fetchR2Features,
   fetchSprintScopedData,
-  fetchDesignOutsideSprint,
+  fetchExemptOutsideSprint,
   type JiraIssue,
   type JiraIssueWithChangelog,
 } from "@/services/jira-search";
@@ -23,7 +23,6 @@ import { fetchProjectVersions, findActiveRelease } from "@/services/jira-version
 import { buildReleaseCalendarFields } from "@/services/release-calendar-sync";
 import { getLatestSprints, type SprintData } from "@/services/jira-sprints";
 import { resolveWindowStartMs } from "@/services/live-sprint-metrics";
-import { correctHistoricalCompleted, usesSprintScopedRule } from "@/metrics/sprint-scope";
 import { COMPLETED_RULE } from "./s3-raw-storage";
 import {
   saveRawPeriod,
@@ -37,10 +36,9 @@ import {
 } from "./s3-raw-storage";
 
 /**
- * Cards concluídos de uma sprint encerrada (base de Vazão, Cycle Time e Eficiência), pela regra da sprint:
- * - iniciada a partir de 01/12/2026: regra full, só os cards da sprint concluídos na janela dela
- *   (fechamento da anterior até o encerramento), mesma base dos Concluídos do Burndown;
- * - iniciada antes: regra da época (concluídos no período + Design do período), para não mudar o histórico.
+ * Cards concluídos de uma sprint encerrada (base de Vazão, Cycle Time e Eficiência): só os cards da sprint concluídos
+ * na janela dela (fechamento da anterior até o encerramento), mesma base dos Concluídos do Burndown, mais Design e
+ * Kaizen concluídos fora de sprint. Vale para todas as sprints, inclusive as anteriores a 01/12/2026.
  */
 export async function fetchSprintCompletedIssues(squad: SquadConfig, sprint: SprintData): Promise<JiraIssueWithChangelog[]> {
   return (await fetchSprintPeriodData(squad, sprint)).completedIssues;
@@ -50,7 +48,6 @@ export async function fetchSprintCompletedIssues(squad: SquadConfig, sprint: Spr
  * Concluídos, Transbordo e Qualidade de uma sprint encerrada, todos com a MESMA janela e as mesmas regras
  * (src/metrics/sprint-scope.ts): hora exata em Brasília, cada card e cada defeito numa sprint só, card concluído
  * depois do encerramento é transbordo, cancelado por engano e depois concluído conta na última sprint em que esteve.
- * Sprints anteriores a 01/12/2026: base da época (concluídos no período) corrigida da mesma forma.
  */
 export async function fetchSprintPeriodData(
   squad: SquadConfig,
@@ -60,26 +57,15 @@ export async function fetchSprintPeriodData(
   const endMs = new Date(effectiveEndDate).getTime();
   const windowStartMs = await resolveWindowStartMs(squad.boardId, sprint);
   const scoped = await fetchSprintScopedData(squad.project, sprint.id, windowStartMs, endMs, true);
-  const completedIssues = usesSprintScopedRule(sprint.startDate)
-    ? // Regra full + Design fora de sprint (Design não é planejado em sprint: conta pelo período)
-      [...scoped.completed, ...(await fetchDesignOutsideSprint(squad.project, windowStartMs, endMs, new Set(scoped.completed.map((i) => i.key)), true))]
-    : // Histórico: base da época corrigida (cada card só na sprint da última conclusão; ver correctHistoricalCompleted)
-      correctHistoricalCompleted(await fetchLegacySprintCompleted(squad, sprint), scoped.completed, windowStartMs, endMs);
-  // Transbordo: card da sprint que não está entre os concluídos que contam nela
+  // Mesma regra para TODAS as sprints (histórico alinhado em 07/12/2026): só os cards da sprint, mais Design e Kaizen
+  // concluídos fora de sprint (não são planejados em sprint: contam pelo período)
+  const completedIssues = [
+    ...scoped.completed,
+    ...(await fetchExemptOutsideSprint(squad.project, windowStartMs, endMs, new Set(scoped.completed.map((i) => i.key)), true)),
+  ];  // Transbordo: card da sprint que não está entre os concluídos que contam nela
   const doneKeys = new Set(completedIssues.map((i) => i.key));
   const spilledIssues = scoped.spilled.filter((i) => !doneKeys.has(i.key));
   return { completedIssues, spilledIssues, bugs: scoped.bugs, subBugs: scoped.subBugs };
-}
-
-/** Base da época (sprints anteriores a 01/12/2026): concluídos no período (dias) + Design do período. */
-async function fetchLegacySprintCompleted(squad: SquadConfig, sprint: SprintData): Promise<JiraIssueWithChangelog[]> {
-  const effectiveEndDate = sprint.completeDate || sprint.endDate;
-  const completedIssues = await fetchCompletedIssuesWithChangelogs(squad.project, sprint.id, sprint.startDate, effectiveEndDate);
-  // Design extras (por período)
-  const designItems = await fetchCompletedIssuesWithChangelogs(squad.project, null, sprint.startDate, effectiveEndDate);
-  const existingKeys = new Set(completedIssues.map((i) => i.key));
-  const designExtras = designItems.filter((i) => i.issueType === "Design" && !existingKeys.has(i.key));
-  return [...completedIssues, ...designExtras];
 }
 
 /**

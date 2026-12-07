@@ -3,7 +3,7 @@ import { getCacheManager } from "@/cache/cache-manager";
 import { CACHE_TTLS, JIRA_FLAGGED_FIELD, isFlaggedValue } from "@/config/jira";
 import { hashString } from "@/lib/utils";
 import { completeTruncatedChangelogs, type ChangelogHistory } from "./jira-changelog";
-import { countsInSprint, lastDoneAtMs, latestSprintIdOf, normalizeCanceledThenDone, pickDesignOutsideSprint } from "@/metrics/sprint-scope";
+import { countsInSprint, lastDoneAtMs, latestSprintIdOf, normalizeCanceledThenDone, OUTSIDE_SPRINT_TYPES, pickExemptOutsideSprint } from "@/metrics/sprint-scope";
 
 /**
  * Modelo interno de issue do Jira
@@ -326,19 +326,19 @@ function toPlainIssue(i: JiraIssueWithChangelog): JiraIssue {
 const brtDay = (ms: number, shiftDays = 0) => new Date(ms - 3 * 3_600_000 + shiftDays * 86_400_000).toISOString().slice(0, 10);
 
 /**
- * Design concluído fora de sprint, dentro da janela da sprint (ver pickDesignOutsideSprint). Busca por período com folga
- * de um dia em cada ponta e confere a hora exata pelo changelog. excludeKeys = cards que já contam na sprint.
+ * Design e Kaizen concluídos fora de sprint, dentro da janela da sprint (ver pickExemptOutsideSprint). Busca por período
+ * com folga de um dia em cada ponta e confere a hora exata pelo changelog. `excludeKeys` = cards que já contam na sprint.
  */
-export async function fetchDesignOutsideSprint(
+export async function fetchExemptOutsideSprint(
   project: string,
   windowStartMs: number,
   endMs: number,
   excludeKeys: Set<string>,
   useCache: boolean
 ): Promise<JiraIssueWithChangelog[]> {
-  const jql = `project = "${project}" AND issuetype = Design AND status CHANGED TO "Concluído" DURING ("${brtDay(windowStartMs, -1)}", "${brtDay(endMs, 1)}") AND status != Cancelado`;
+  const jql = `project = "${project}" AND issuetype in (${OUTSIDE_SPRINT_TYPES.join(", ")}) AND status CHANGED TO "Concluído" DURING ("${brtDay(windowStartMs, -1)}", "${brtDay(endMs, 1)}") AND status != Cancelado`;
   const candidates = await searchCompletedWithChangelogs(jql, useCache);
-  return pickDesignOutsideSprint(candidates, excludeKeys, windowStartMs, endMs);
+  return pickExemptOutsideSprint(candidates, excludeKeys, windowStartMs, endMs);
 }
 
 /** Concluídos da sprint pela regra full (ver fetchSprintScopedData). */
