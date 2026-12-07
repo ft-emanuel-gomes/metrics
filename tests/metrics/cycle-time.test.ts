@@ -177,3 +177,35 @@ describe("calculateCycleTimeP85", () => {
     expect(result.p85).toBe(5); // Apenas 1 issue com CT=5
   });
 });
+
+describe("Cycle Time: todos os itens concluídos entram (regra de 07/12/2026)", () => {
+  it("nunca passou pelo fluxo (Backlog → Concluído): conta da data de criação", () => {
+    const t: StatusTransition[] = [{ timestamp: "2026-11-19T17:39:00Z", fromStatus: "Backlog", toStatus: "Concluído" }];
+    const r = calculateIssueCycleTime("BK-1422", t, "2026-11-10T12:00:00Z");
+    expect(r!.startDate).toBe("2026-11-10T12:00:00Z");
+    expect(r!.days).toBe(9);
+  });
+  it("sem data de criação: usa a primeira transição e entra com o mínimo de 1 dia", () => {
+    const t: StatusTransition[] = [{ timestamp: "2026-12-03T12:47:00Z", fromStatus: "Backlog", toStatus: "Concluído" }];
+    expect(calculateIssueCycleTime("BK-1478", t)!.days).toBe(1);
+  });
+  it("pulou o To Do (Selected for Development → Code Review): começa no primeiro status do fluxo", () => {
+    const t: StatusTransition[] = [
+      { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "Selected for Development" },
+      { timestamp: "2026-06-03T10:00:00Z", fromStatus: "Selected for Development", toStatus: "Code Review" },
+      { timestamp: "2026-06-08T10:00:00Z", fromStatus: "Code Review", toStatus: "Concluído" },
+    ];
+    expect(calculateIssueCycleTime("CT-70", t, "2026-05-20T10:00:00Z")!.days).toBe(5);
+  });
+  it("nasceu no fluxo (criado já em To Do): começa na criação", () => {
+    const t: StatusTransition[] = [
+      { timestamp: "2026-06-05T10:00:00Z", fromStatus: "To Do", toStatus: "In Progress" },
+      { timestamp: "2026-06-10T10:00:00Z", fromStatus: "In Progress", toStatus: "Concluído" },
+    ];
+    expect(calculateIssueCycleTime("CT-71", t, "2026-06-01T10:00:00Z")!.days).toBe(9);
+  });
+  it("sem conclusão continua fora", () => {
+    const t: StatusTransition[] = [{ timestamp: "2026-06-05T10:00:00Z", fromStatus: "Backlog", toStatus: "Cancelado" }];
+    expect(calculateIssueCycleTime("CT-72", t, "2026-06-01T10:00:00Z")).toBeNull();
+  });
+});

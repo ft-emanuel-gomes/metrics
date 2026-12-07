@@ -1,5 +1,5 @@
 import { StatusTransition } from "@/services/jira-changelog";
-import { CYCLE_TIME_START_STATUSES, CYCLE_TIME_END_STATUSES, PRE_FLOW_STATUSES } from "@/config/status-mapping";
+import { CYCLE_TIME_START_STATUSES, CYCLE_TIME_END_STATUSES, isPreFlowStatus } from "@/config/status-mapping";
 import { calculateP85 } from "./percentile";
 import { calendarDaysBetween } from "@/lib/utils";
 
@@ -22,20 +22,30 @@ export interface CycleTimePeriodResult {
   issues: IssueCycleTime[];
 }
 
+/** Status fora do fluxo de trabalho que não são "antes do fluxo": conclusão e cancelamento. */
+const NOT_FLOW_STATUSES = new Set(["Cancelado", "CANCELADO", "Rejeitado"]);
+/** Status do fluxo: tudo o que não é antes do fluxo, conclusão ou cancelamento (To Do, In Progress, Code Review, Test...). */
+const isFlowStatus = (s: string) => !isPreFlowStatus(s) && !CYCLE_TIME_END_STATUSES.has(s) && !NOT_FLOW_STATUSES.has(s);
+
 /**
  * Calcula o Cycle Time de uma issue individual a partir do changelog.
  *
  * Regras:
- * - Ponto de partida: PRIMEIRA transição PARA "To Do" / "Pendente" / "A Fazer"; se o card volta para antes do
- *   fluxo (Backlog, Refinamento, Selected for Development...), recomeça na próxima entrada em To Do (igual ao WIP Aging)
+ * - Ponto de partida: PRIMEIRA entrada no fluxo (To Do / Pendente / A Fazer ou, se o card pulou o To Do, o primeiro
+ *   status do fluxo em que entrou: In Progress, Code Review, Test...). Se o card volta para antes do fluxo
+ *   (Backlog, Refinamento, Selected for Development...), recomeça na próxima entrada no fluxo (igual ao WIP Aging).
+ * - Card que nasceu no fluxo (criado já em To Do) ou que nunca passou pelo fluxo (ex.: Backlog → Concluído):
+ *   o início é a DATA DE CRIAÇÃO (regra de 07/12/2026: todos os itens concluídos entram no Cycle Time).
  * - Ponto de chegada: ÚLTIMA transição PARA "Concluído" / "Done"
  * - Unidade: dias corridos (calendário)
  * - Mínimo de 1 dia: card concluído em horas (mesmo dia, 1, 2 ou 3 horas) conta como 1 dia, nunca 0
- * - Retorna null se não encontrar transições válidas
+ * - Retorna null só sem transição para Concluído
  */
 export function calculateIssueCycleTime(
   issueKey: string,
-  transitions: StatusTransition[]
+  transitions: StatusTransition[],
+  /** Data de criação da issue (início quando o card nasceu no fluxo ou nunca passou por ele) */
+  created?: string
 ): IssueCycleTime | null {
   if (transitions.length === 0) return null;
 
@@ -47,20 +57,23 @@ export function calculateIssueCycleTime(
       break; // Última ocorrência (iterando de trás para frente)
     }
   }
-  const endDate = endIdx >= 0 ? transitions[endIdx].timestamp : null;
+  if (endIdx < 0) return null;
+  const endDate = transitions[endIdx].timestamp;
 
-  // Início = entrada em To Do / Pendente / A Fazer, com a MESMA regra do WIP Aging (findFlowStart): se o card volta
-  // para antes do fluxo (PRE_FLOW_STATUSES: Backlog, Refinamento, Selected for Development...), a contagem zera e
-  // recomeça na próxima entrada em To Do. Sem volta, vale a PRIMEIRA entrada. Só conta o que veio antes da conclusão.
-  let startDate: string | null = null;
+  // Início = entrada no fluxo, com a MESMA regra do WIP Aging (findFlowStart): voltar para antes do fluxo zera e a
+  // contagem recomeça na próxima entrada. Card criado já no fluxo começa na criação. Só conta o que veio antes da conclusão.
+  const bornInFlow = isFlowStatus(transitions[0].fromStatus);
+  let startDate: string | null = bornInFlow ? created ?? null : null;
   for (let i = 0; i < endIdx; i++) {
     const t = transitions[i];
-    if (PRE_FLOW_STATUSES.has(t.toStatus)) startDate = null;
-    else if (startDate === null && CYCLE_TIME_START_STATUSES.has(t.toStatus)) startDate = t.timestamp;
+    if (isPreFlowStatus(t.toStatus)) startDate = null;
+    else if (startDate === null && (CYCLE_TIME_START_STATUSES.has(t.toStatus) || isFlowStatus(t.toStatus))) {
+      startDate = t.timestamp;
+    }
   }
-
-  // Se não encontrou ambos os pontos, não é possível calcular
-  if (!startDate || !endDate) return null;
+  // Nunca passou pelo fluxo (ex.: Backlog → Concluído) ou nasceu nele sem data de criação: usa a criação; sem ela,
+  // a primeira transição (o card entra na conta, com o mínimo de 1 dia)
+  if (!startDate) startDate = created ?? transitions[0].timestamp;
 
   // Calcular dias corridos
   const start = new Date(startDate);
@@ -80,17 +93,17 @@ export function calculateIssueCycleTime(
  * Calcula o P85 do Cycle Time para um conjunto de issues com seus changelogs.
  *
  * Regras:
- * - Inclui no cálculo os cards concluídos em horas (contam como 1 dia)
- * - Exclui issues sem transições válidas (retorno null de calculateIssueCycleTime)
+ * - TODOS os itens concluídos entram (inclusive os que não passaram por To Do; ver calculateIssueCycleTime)
+ * - Cards concluídos em horas contam como 1 dia
  * - P85 calculado com PERCENTILE.INC + CEILING
  */
 export function calculateCycleTimeP85(
-  issuesWithChangelogs: { key: string; transitions: StatusTransition[] }[]
+  issuesWithChangelogs: { key: string; transitions: StatusTransition[]; created?: string }[]
 ): CycleTimePeriodResult {
   const validIssues: IssueCycleTime[] = [];
 
   for (const issue of issuesWithChangelogs) {
-    const ct = calculateIssueCycleTime(issue.key, issue.transitions);
+    const ct = calculateIssueCycleTime(issue.key, issue.transitions, issue.created);
     if (ct !== null) {
       validIssues.push(ct);
     }
@@ -109,7 +122,6 @@ export function calculateCycleTimeP85(
     issues: validIssues,
   };
 }
-
 /**
  * Identifica outliers que impactam significativamente o P85.
  * Retorna texto explicativo para stakeholders.

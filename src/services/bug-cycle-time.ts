@@ -21,11 +21,11 @@ export interface BugCycleTimePeriod {
   all: BugCycleTimeStat;
 }
 
-function stat(keys: string[], changelogs: Map<string, { timestamp: string; fromStatus: string; toStatus: string }[]>): BugCycleTimeStat {
+function stat(keys: string[], changelogs: Map<string, { timestamp: string; fromStatus: string; toStatus: string }[]>, created: Record<string, string> = {}): BugCycleTimeStat {
   const days: number[] = [];
   for (const key of keys) {
     // Regra do projeto: Cycle Time só por changelog real (1ª entrada em início -> última conclusão), dias corridos
-    const ct = calculateIssueCycleTime(key, changelogs.get(key) || []);
+    const ct = calculateIssueCycleTime(key, changelogs.get(key) || [], created[key]);
     // O mínimo de 1 dia (concluído em horas = 1 dia) já vem de calculateIssueCycleTime, igual às demais issues
     if (ct) days.push(ct.days);
   }
@@ -43,8 +43,8 @@ export async function fetchBugCycleTimes(bugsQuality: BugQualityData[]): Promise
   const changelogs = await fetchChangelogsBatch(keys);
   return bugsQuality.map((b) => ({
     period: b.period,
-    bug: stat(b.bugKeys, changelogs),
-    subBug: stat(b.subBugKeys, changelogs),
-    all: stat([...b.bugKeys, ...b.subBugKeys], changelogs),
+    bug: stat(b.bugKeys, changelogs, b.createdByKey),
+    subBug: stat(b.subBugKeys, changelogs, b.createdByKey),
+    all: stat([...b.bugKeys, ...b.subBugKeys], changelogs, b.createdByKey),
   }));
 }

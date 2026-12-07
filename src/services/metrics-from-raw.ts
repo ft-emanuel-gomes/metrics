@@ -90,6 +90,8 @@ export function buildDashboardFromRaw(
     const issuesWithChangelogs = completedIssues.map((issue) => ({
       key: issue.key,
       transitions: issue.transitions,
+      // Início do Cycle Time quando o card nasceu no fluxo ou nunca passou por ele
+      created: issue.created,
     }));
 
     // Cycle Time P85
@@ -146,6 +148,7 @@ export function buildDashboardFromRaw(
       subBugs: raw.subBugs.length,
       bugKeys: raw.bugs.map((b) => b.key),
       subBugKeys: raw.subBugs.map((b) => b.key),
+      createdByKey: Object.fromEntries([...raw.bugs, ...raw.subBugs].map((b) => [b.key, b.created])),
     });
 
     periodMetrics.push({

@@ -1,6 +1,6 @@
 import { StatusTransition } from "@/services/jira-changelog";
 import { calendarDaysBetween } from "@/lib/utils";
-import { CYCLE_TIME_START_STATUSES, PRE_FLOW_STATUSES } from "@/config/status-mapping";
+import { CYCLE_TIME_START_STATUSES, isPreFlowStatus } from "@/config/status-mapping";
 import type { KpiItem } from "@/adapters/types";
 
 /**
@@ -128,7 +128,7 @@ export function findFlowStart(transitions: StatusTransition[], created?: string)
   let start: string | null = bornInStart && created ? created : null;
   let enteredFlow = start !== null;
   for (const t of transitions) {
-    if (PRE_FLOW_STATUSES.has(t.toStatus)) {
+    if (isPreFlowStatus(t.toStatus)) {
       start = null; // saiu do fluxo: a próxima entrada em To Do recomeça a contagem
     } else if (start === null && CYCLE_TIME_START_STATUSES.has(t.toStatus)) {
       start = t.timestamp;

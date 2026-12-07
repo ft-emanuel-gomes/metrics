@@ -71,10 +71,20 @@ export const PRE_FLOW_STATUSES = new Set([
   "Lista de Pendências",
   "Business Definition",
   "Refinamento de Negócio",
+  "Refinamento de Negócios",
   "Refinamento Técnico",
   "Selected for Development",
   "Selecionado para Desenvolvimento",
 ]);
+
+/** Compara status sem diferença de maiúsculas e acentos (cada squad escreve de um jeito: "REFINAMENTO TÉCNICO", "Refinamento Técnico"). */
+const normStatus = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+const PRE_FLOW_NORMALIZED = new Set([...PRE_FLOW_STATUSES].map(normStatus));
+
+/** Status antes do fluxo (Backlog, Refinamento, Selected for Development...), em qualquer grafia. */
+export function isPreFlowStatus(status: string): boolean {
+  return PRE_FLOW_NORMALIZED.has(normStatus(status));
+}
 
 /**
  * Nomes de status que indicam fim do Cycle Time

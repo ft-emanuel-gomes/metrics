@@ -107,6 +107,8 @@ export interface BugQualityData {
   subBugs: number;
   bugKeys: string[];
   subBugKeys: string[];
+  /** Data de criação de cada defeito (início do CT de correção quando não passou pelo fluxo) */
+  createdByKey?: Record<string, string>;
 }
 
 /**
