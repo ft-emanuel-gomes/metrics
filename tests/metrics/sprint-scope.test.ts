@@ -5,6 +5,7 @@ import {
   lastDoneAtMs,
   latestSprintIdOf,
   normalizeCanceledThenDone,
+  pickDesignOutsideSprint,
   usesSprintScopedRule,
   windowStartFromCloses,
 } from "../../src/metrics/sprint-scope";
@@ -104,5 +105,25 @@ describe("cancelado por engano e depois concluído", () => {
     expect(countsInSprint(c, 6, t("2026-11-03T12:00:00Z"), t("2026-11-17T17:00:00Z"))).toBe(false);
     const comum = { transitions: [{ timestamp: "2026-11-10T10:00:00Z", toStatus: "Concluído" }] };
     expect(countsInSprint(comum, 6, t("2026-11-03T12:00:00Z"), t("2026-11-17T17:00:00Z"))).toBe(true);
+  });
+});
+
+describe("Design fora de sprint conta pelo período (regra de 07/12/2026)", () => {
+  const win = { start: t("2026-12-01T12:00:00Z"), end: t("2026-12-14T12:00:00Z") };
+  const issue = (key: string, issueType: string, done: string) => ({ key, issueType, transitions: [{ timestamp: done, toStatus: "Concluído" }] });
+  it("entra só Design, concluído na janela e que não está entre os cards da sprint", () => {
+    const got = pickDesignOutsideSprint(
+      [
+        issue("RF-1058", "Design", "2026-12-03T10:00:00Z"), // entra
+        issue("RF-9", "Design", "2026-12-03T10:00:00Z"), // já conta na sprint
+        issue("RF-1", "História", "2026-12-03T10:00:00Z"), // não é Design
+        issue("RF-2", "Design", "2026-11-20T10:00:00Z"), // antes da janela
+        issue("RF-3", "Design", "2026-12-20T10:00:00Z"), // depois do encerramento
+      ],
+      new Set(["RF-9"]),
+      win.start,
+      win.end
+    );
+    expect(got.map((i) => i.key)).toEqual(["RF-1058"]);
   });
 });

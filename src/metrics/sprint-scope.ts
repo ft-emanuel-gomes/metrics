@@ -112,6 +112,19 @@ export function correctHistoricalCompleted<
   return [...byKey.values()];
 }
 
+/**
+ * Design concluído FORA de sprint (regra de 07/12/2026): Design não é planejado em sprint, então conta pelo período,
+ * mesmo na regra full. Entra o Design que NÃO está entre os cards da sprint e foi concluído dentro da janela.
+ */
+export function pickDesignOutsideSprint<T extends { key: string; issueType: string; transitions: { timestamp: string; toStatus: string }[] }>(
+  candidates: T[],
+  inSprintKeys: Set<string>,
+  windowStartMs: number,
+  endMs: number
+): T[] {
+  return candidates.filter((i) => i.issueType === "Design" && !inSprintKeys.has(i.key) && doneWithinWindow(i.transitions, windowStartMs, endMs));
+}
+
 /** Concluído dentro da janela da sprint [início da janela, encerramento]. */
 export function doneWithinWindow(transitions: { timestamp: string; toStatus: string }[], windowStartMs: number, endMs: number): boolean {
   const d = lastDoneAtMs(transitions);

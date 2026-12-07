@@ -3,7 +3,7 @@ import { getJiraClient } from "./jira-client";
 import { fetchActiveSprint, fetchAllSprints, type SprintData } from "./jira-sprints";
 import { getSprintNamer } from "./sprint-display";
 import { completeTruncatedChangelogs, type ChangelogHistory, type StatusTransition } from "./jira-changelog";
-import { fetchSprintScopedCompleted, type JiraIssueWithChangelog } from "./jira-search";
+import { fetchDesignOutsideSprint, fetchSprintScopedCompleted, type JiraIssueWithChangelog } from "./jira-search";
 import { usesSprintScopedRule, windowStartFromCloses } from "@/metrics/sprint-scope";
 import { calculateCycleTimeP85 } from "@/metrics/cycle-time";
 import { calculateThroughput, type ThroughputPeriodResult } from "@/metrics/throughput";
@@ -99,9 +99,10 @@ export async function fetchLiveSprintMetrics(
   // Regra full (sprints iniciadas a partir de 01/12/2026, src/metrics/sprint-scope.ts): só os cards da sprint,
   // concluídos na janela dela até agora; mesma base dos Concluídos do Burndown. Sem cache (tempo real).
   if (usesSprintScopedRule(active.startDate)) {
-    const scoped = (await fetchSprintScopedCompleted(squad.project, active.id, startMs, nowMs + 60_000, false)).filter(
-      (i) => !typeFilter || typeFilter(i.issueType)
-    );
+    const inSprint = await fetchSprintScopedCompleted(squad.project, active.id, startMs, nowMs + 60_000, false);
+    // Design fora de sprint também conta (Design não é planejado em sprint)
+    const design = await fetchDesignOutsideSprint(squad.project, startMs, nowMs + 60_000, new Set(inSprint.map((i) => i.key)), false);
+    const scoped = [...inSprint, ...design].filter((i) => !typeFilter || typeFilter(i.issueType));
     const ct = calculateCycleTimeP85(scoped);
     const eff = calculatePeriodFlowEfficiency(scoped.map((i) => ({ key: i.key, transitions: i.transitions, issueType: i.issueType })));
     return {

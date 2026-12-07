@@ -14,6 +14,7 @@ import {
   fetchR2Epics,
   fetchR2Features,
   fetchSprintScopedData,
+  fetchDesignOutsideSprint,
   type JiraIssue,
   type JiraIssueWithChangelog,
 } from "@/services/jira-search";
@@ -60,7 +61,8 @@ export async function fetchSprintPeriodData(
   const windowStartMs = await resolveWindowStartMs(squad.boardId, sprint);
   const scoped = await fetchSprintScopedData(squad.project, sprint.id, windowStartMs, endMs, true);
   const completedIssues = usesSprintScopedRule(sprint.startDate)
-    ? scoped.completed
+    ? // Regra full + Design fora de sprint (Design não é planejado em sprint: conta pelo período)
+      [...scoped.completed, ...(await fetchDesignOutsideSprint(squad.project, windowStartMs, endMs, new Set(scoped.completed.map((i) => i.key)), true))]
     : // Histórico: base da época corrigida (cada card só na sprint da última conclusão; ver correctHistoricalCompleted)
       correctHistoricalCompleted(await fetchLegacySprintCompleted(squad, sprint), scoped.completed, windowStartMs, endMs);
   // Transbordo: card da sprint que não está entre os concluídos que contam nela
