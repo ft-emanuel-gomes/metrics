@@ -3,7 +3,7 @@ import { getJiraClient } from "./jira-client";
 import { fetchActiveSprint, fetchAllSprints, type SprintData } from "./jira-sprints";
 import { getSprintNamer } from "./sprint-display";
 import { completeTruncatedChangelogs, type ChangelogHistory, type StatusTransition } from "./jira-changelog";
-import { fetchExemptOutsideSprint, fetchSprintScopedCompleted, type JiraIssueWithChangelog } from "./jira-search";
+import { fetchDesignOutsideSprint, fetchSprintScopedCompleted, type JiraIssueWithChangelog } from "./jira-search";
 import { usesSprintScopedRule, windowStartFromCloses } from "@/metrics/sprint-scope";
 import { calculateCycleTimeP85 } from "@/metrics/cycle-time";
 import { calculateThroughput, type ThroughputPeriodResult } from "@/metrics/throughput";
@@ -100,9 +100,9 @@ export async function fetchLiveSprintMetrics(
   // concluídos na janela dela até agora; mesma base dos Concluídos do Burndown. Sem cache (tempo real).
   if (usesSprintScopedRule(active.startDate)) {
     const inSprint = await fetchSprintScopedCompleted(squad.project, active.id, startMs, nowMs + 60_000, false);
-    // Design e Kaizen fora de sprint também contam (não são planejados em sprint)
-    const exempt = await fetchExemptOutsideSprint(squad.project, startMs, nowMs + 60_000, new Set(inSprint.map((i) => i.key)), false);
-    const scoped = [...inSprint, ...exempt].filter((i) => !typeFilter || typeFilter(i.issueType));
+    // Design fora de sprint também conta (Design não é planejado em sprint)
+    const design = await fetchDesignOutsideSprint(squad.project, startMs, nowMs + 60_000, new Set(inSprint.map((i) => i.key)), false);
+    const scoped = [...inSprint, ...design].filter((i) => !typeFilter || typeFilter(i.issueType));
     const ct = calculateCycleTimeP85(scoped);
     const eff = calculatePeriodFlowEfficiency(scoped.map((i) => ({ key: i.key, transitions: i.transitions, issueType: i.issueType })));
     return {
