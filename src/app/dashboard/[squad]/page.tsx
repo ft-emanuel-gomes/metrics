@@ -101,10 +101,11 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
         <div className="mx-auto">
           <div className="h-1 rounded mb-4" style={{ background: "linear-gradient(to right, var(--accent), var(--ds-color-primary-8))" }} />
           {/* Espaçamento padrão de 16px entre título, abas, filtro e Big Numbers (mesmo gap-4 dos cards) */}
-          {/* Botões fora do fluxo: a linha tem a altura do título, então título → abas = 16px em todas as visões */}
+          {/* Botões fora do fluxo: a linha tem a altura do título, então título → abas = 16px em todas as visões.
+            Sem transform no grupo: transform prende os modais (position: fixed) dentro dele (bug do modal de Capacidade). */}
           <div className="relative">
             <h1 className="pr-32 text-xl font-medium" style={{ color: "var(--text-primary)" }}>{squad.name}</h1>
-            <div className="no-print absolute right-0 top-1/2 flex -translate-y-1/2 items-center gap-2"><ThemeToggle /></div>
+            <div className="no-print absolute inset-y-0 right-0 flex items-center gap-2"><ThemeToggle /></div>
           </div>
           <div className="mt-4 flex">
             <SquadViewTabs squadSlug={slug} active="apuracao" apuracaoOnly={apuracaoOnly} />
@@ -271,12 +272,13 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
       <div className="mx-auto">
         {/* Header */}
         <div className="h-1 rounded mb-4" style={{ background: "linear-gradient(to right, var(--accent), var(--ds-color-primary-8))" }} />
-        {/* Botões fora do fluxo: a linha tem a altura do título, então título → abas = 16px em todas as visões */}
+        {/* Botões fora do fluxo: a linha tem a altura do título, então título → abas = 16px em todas as visões.
+            Sem transform no grupo: transform prende os modais (position: fixed) dentro dele (bug do modal de Capacidade). */}
         <div className="relative">
           <h1 className="pr-64 text-xl font-medium" style={{ color: "var(--text-primary)" }}>
             {squad.name}
           </h1>
-          <div className="no-print absolute right-0 top-1/2 flex -translate-y-1/2 items-center gap-2">
+          <div className="no-print absolute inset-y-0 right-0 flex items-center gap-2">
             {session.isAdmin && (
               <AdminDashboardMenu squad={slug} teamSize={displayTeamSize} availableSprints={availableSprints} capacitySprints={capacitySprints} />
             )}
