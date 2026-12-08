@@ -21,7 +21,7 @@ export interface RawIssueLink {
 export interface RawSearchIssue {
   key: string;
   fields: {
-    issuetype: { name: string };
+    issuetype: { name: string; iconUrl?: string };
     status: { name: string };
     created: string;
     summary?: string;

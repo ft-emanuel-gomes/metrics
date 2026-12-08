@@ -4,6 +4,7 @@ import { JIRA_FLAGGED_FIELD, isFlaggedValue } from "@/config/jira";
 import { fetchActiveSprint } from "./jira-sprints";
 import { getSprintNamer } from "./sprint-display";
 import { CANCELED, EXCLUDED, STANDARD_TYPES, SUBTASK_TYPES, hasCanceledParent, readAssignee, readHistory, searchAll } from "./jira-burndown";
+import { toIssueTypeRef } from "@/lib/issuetype-icon";
 import { resolveWindowStartMs } from "./live-sprint-metrics";
 import { fetchReleaseCommitment } from "./release-commitment";
 import { doneAt, type BurndownIssue } from "@/metrics/sprint-burndown";
@@ -51,6 +52,7 @@ export async function fetchSprintExecutive(
       estimateHours: (Number(r.fields.timetracking?.originalEstimateSeconds) || 0) / 3600,
       doneAtMs: doneAt(bd),
       assignee: readAssignee(r.fields.assignee),
+      issueType: toIssueTypeRef(r.fields.issuetype),
     });
   }
 
@@ -84,7 +86,7 @@ export async function fetchSprintExecutive(
         parentDoneAt: parentDone !== null ? new Date(parentDone).toISOString() : undefined,
       });
     }
-    subs.push({ key: r.key, parentKey, hours: (Number(r.fields.timetracking?.originalEstimateSeconds) || 0) / 3600, doneAtMs, assignee: readAssignee(r.fields.assignee) });
+    subs.push({ key: r.key, parentKey, hours: (Number(r.fields.timetracking?.originalEstimateSeconds) || 0) / 3600, doneAtMs, assignee: readAssignee(r.fields.assignee), issueType: toIssueTypeRef(r.fields.issuetype) });
   };
   for (const r of openSubs) await addSub(r, false);
   for (const r of doneSubs) await addSub(r, true);

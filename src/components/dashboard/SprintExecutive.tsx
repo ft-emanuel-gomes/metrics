@@ -220,26 +220,38 @@ function FeatureRow({ f, open, onToggle, first = false }: { f: ExecFeature; open
             <div className="col-span-3 min-w-0">
               <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--ds-color-content-caption)" }}>Engenheiros</p>
               <div className="overflow-hidden rounded-lg" style={{ border: BORDER }}>
-                <div className="grid grid-cols-[minmax(0,1fr)_64px_110px_110px] text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--ds-color-content-caption)" }}>
+                <div className="grid grid-cols-[minmax(0,1fr)_64px_88px_110px_110px] text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--ds-color-content-caption)" }}>
                   <p className="px-3 py-1.5">Pessoa</p>
                   <p className="px-2 py-1.5 text-right">Itens</p>
+                  <p className="px-2 py-1.5">Issue</p>
                   <p className="px-2 py-1.5 text-right">Alocadas</p>
                   <p className="px-3 py-1.5 text-right">Falta concluir</p>
                 </div>
                 {f.people.map((p) => (
-                  <div key={p.accountId || "sem-responsavel"} className="grid grid-cols-[minmax(0,1fr)_64px_110px_110px] items-center text-[12px] tabular-nums" style={{ borderTop: BORDER, color: "var(--ds-color-content-title)" }}>
+                  <div key={p.accountId || "sem-responsavel"} className="grid grid-cols-[minmax(0,1fr)_64px_88px_110px_110px] items-center text-[12px] tabular-nums" style={{ borderTop: BORDER, color: "var(--ds-color-content-title)" }}>
                     <div className="flex min-w-0 items-center gap-2 px-3 py-1.5">
                       <Avatar person={p} size={22} ring={false} />
                       <span className="truncate" style={p.accountId === UNASSIGNED_ID ? { color: "var(--ds-color-content-subdued)" } : undefined}>{p.name}</span>
                     </div>
                     <p className="px-2 py-1.5 text-right">{p.items}</p>
+                    {/* Tipos das issues onde estão as horas da pessoa (ícones do Jira), sem repetir */}
+                    <div className="flex flex-wrap items-center gap-1 px-2 py-1.5">
+                      {(p.issueTypes ?? []).map((ty) =>
+                        ty.iconUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img key={ty.name} src={ty.iconUrl} alt={ty.name} title={ty.name} width={16} height={16} className="h-4 w-4 shrink-0" />
+                        ) : (
+                          <span key={ty.name} title={ty.name} className="ds-badge text-[10px]">{ty.name}</span>
+                        )
+                      )}
+                    </div>
                     <p className="px-2 py-1.5 text-right">{p.allocatedHours > 0 ? fmtH(p.allocatedHours) : <span className="t-muted">sem estimativa</span>}</p>
                     <p className="px-3 py-1.5 text-right" style={{ color: p.allocatedHours > 0 && p.remainingHours === 0 ? "var(--ds-color-content-positive)" : undefined }}>
                       {p.allocatedHours > 0 ? (p.remainingHours === 0 ? "concluído" : fmtH(p.remainingHours)) : "—"}
                     </p>
                     {/* Sem responsável: as issues desta Feature na sprint, com link para alocar no Jira (abertas primeiro) */}
                     {p.accountId === UNASSIGNED_ID && p.itemKeys.length > 0 && (
-                      <p className="col-span-4 px-3 pb-2 text-[12px] leading-relaxed" style={{ color: "var(--ds-color-content-subdued)" }}>
+                      <p className="col-span-5 px-3 pb-2 text-[12px] leading-relaxed" style={{ color: "var(--ds-color-content-subdued)" }}>
                         {(() => {
                           const open = p.itemKeys.filter((i) => !i.done).length;
                           return open > 0 ? `${open === 1 ? "1 item aberto" : `${open} itens abertos`} para alocar: ` : "Itens já concluídos, sem responsável: ";

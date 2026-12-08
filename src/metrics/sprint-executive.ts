@@ -88,6 +88,12 @@ export interface ExecPerson {
   avatarUrl?: string;
 }
 
+/** Tipo de issue do Jira (nome e ícone já no endereço do app, ver /api/issuetype-icon). */
+export interface IssueTypeRef {
+  name: string;
+  iconUrl?: string;
+}
+
 /** Engenheiro da Feature: itens e horas que estão com ele nesta sprint. */
 export interface ExecFeaturePerson extends ExecPerson {
   /** Cards + subtasks desta sprint com essa pessoa como responsável */
@@ -99,6 +105,8 @@ export interface ExecFeaturePerson extends ExecPerson {
   remainingHours: number;
   /** Chaves dos itens (cards e subtasks) desta Feature na sprint com essa pessoa, em ordem. Em "Sem responsável", são os itens a alocar. */
   itemKeys: { key: string; done: boolean }[];
+  /** Tipos das issues que carregam as horas da pessoa nesta Feature (ex.: Story e Sub-bug), sem repetir */
+  issueTypes: IssueTypeRef[];
 }
 
 /** Chave de quem não tem responsável no Jira */
@@ -121,6 +129,8 @@ export interface ExecCardInput {
   doneAtMs: number | null;
   /** Responsável no Jira (null = sem responsável) */
   assignee?: ExecPerson | null;
+  /** Tipo da issue (nome e ícone) */
+  issueType?: IssueTypeRef;
 }
 
 export interface ExecSubInput {
@@ -133,6 +143,8 @@ export interface ExecSubInput {
   assignee?: ExecPerson | null;
   /** Cancelada ou Rejeitada: só desconta da estimativa do card pai (ver AllocationSub.canceled) */
   canceled?: boolean;
+  /** Tipo da issue (nome e ícone) */
+  issueType?: IssueTypeRef;
 }
 
 export interface ExecFeature {
@@ -300,8 +312,8 @@ export function sprintAllocationHours(
  *   do Caique → só o Caique aparece; o card coberto pelas subtasks de outra pessoa não conta como item do Filipe.
  */
 export function peopleAllocation(
-  cards: (AllocationCard & { assignee?: ExecPerson | null })[],
-  subs: (AllocationSub & { assignee?: ExecPerson | null })[],
+  cards: (AllocationCard & { assignee?: ExecPerson | null; issueType?: IssueTypeRef })[],
+  subs: (AllocationSub & { assignee?: ExecPerson | null; issueType?: IssueTypeRef })[],
   isPrior: (doneAtMs: number | null) => boolean
 ): ExecFeaturePerson[] {
   const acc = new Map<string, ExecFeaturePerson>();
@@ -309,16 +321,18 @@ export function peopleAllocation(
     const id = p?.accountId || UNASSIGNED_ID;
     let e = acc.get(id);
     if (!e) {
-      e = { accountId: id, name: p?.name || "Sem responsável", avatarUrl: p?.avatarUrl, items: 0, allocatedHours: 0, doneHours: 0, remainingHours: 0, itemKeys: [] };
+      e = { accountId: id, name: p?.name || "Sem responsável", avatarUrl: p?.avatarUrl, items: 0, allocatedHours: 0, doneHours: 0, remainingHours: 0, itemKeys: [], issueTypes: [] };
       acc.set(id, e);
     }
     return e;
   };
   /** Item conta para a pessoa só se tem horas nesta sprint ou se não tem estimativa nenhuma (precisa ser estimado). */
-  const addItem = (p: ExecFeaturePerson, key: string, done: boolean, hours: number, unestimated: boolean) => {
+  const addItem = (p: ExecFeaturePerson, key: string, done: boolean, hours: number, unestimated: boolean, type?: IssueTypeRef) => {
     if (hours <= 0 && !unestimated) return;
     p.items += 1;
     p.itemKeys.push({ key, done });
+    // Tipo de cada item que conta para a pessoa (onde estão as horas dela), sem repetir
+    if (type && !p.issueTypes.some((t) => t.name === type.name)) p.issueTypes.push(type);
   };
   const cardByKey = new Map(cards.map((c) => [c.key, c]));
   const subsByCard = new Map<string, (typeof subs)[number][]>();
@@ -341,7 +355,7 @@ export function peopleAllocation(
       const h = validHours(s.hours);
       p.allocatedHours += h;
       if (s.doneAtMs !== null) p.doneHours += h;
-      addItem(p, s.key, s.doneAtMs !== null, h, h === 0);
+      addItem(p, s.key, s.doneAtMs !== null, h, h === 0, s.issueType);
     }
   }
   for (const c of cards) {
@@ -355,14 +369,14 @@ export function peopleAllocation(
       const p = get(s.assignee);
       p.allocatedHours += h;
       if (cardDone || s.doneAtMs !== null) p.doneHours += h;
-      addItem(p, s.key, cardDone || s.doneAtMs !== null, h, h === 0);
+      addItem(p, s.key, cardDone || s.doneAtMs !== null, h, h === 0, s.issueType);
     }
     const cardLeft = Math.max(0, validHours(c.estimateHours) - (priorByCard.get(c.key) ?? 0));
     const extra = Math.max(0, cardLeft - subTotal);
     owner.allocatedHours += extra;
     if (cardDone) owner.doneHours += extra;
     // Card sem estimativa e sem subtasks estimadas: é item a estimar; card coberto pelas subtasks: não é item do dono
-    addItem(owner, c.key, cardDone, extra, validHours(c.estimateHours) === 0 && subTotal === 0);
+    addItem(owner, c.key, cardDone, extra, validHours(c.estimateHours) === 0 && subTotal === 0, c.issueType);
   }
   return [...acc.values()]
     // Só quem está atuando nesta sprint (com horas ou com item a estimar)
