@@ -4,13 +4,6 @@ import { useEffect, useState } from "react";
 import type { R2ProgressResult, R2ItemCount } from "@/metrics/r2-progress";
 import ScopeDonut from "./ScopeDonut";
 
-interface ReleaseOptionDto {
-  name: string;
-  state: "active" | "closed";
-  startDate: string;
-  releaseDate: string;
-}
-
 interface ReleaseProgressDto extends R2ProgressResult {
   state: "active" | "closed";
   releaseEndDate: string;
@@ -22,8 +15,13 @@ interface R2ProgressProps {
   r2Progress: R2ProgressResult;
   /** Dentro de outro card (Resumo executivo): sem moldura própria e donuts menores */
   embedded?: boolean;
-  /** Com o slug, aparece o filtro de Release (vigente em tempo real, anteriores por snapshot) */
+  /** Com o slug, busca o progresso na API (vigente em tempo real; encerrada pelo snapshot) */
   squadSlug?: string;
+  /**
+   * Release a mostrar. Sem release = a vigente (Computador de Bordo). As encerradas são escolhidas no filtro de
+   * Release da aba Apuração, que passa o nome aqui. O componente não tem seletor próprio.
+   */
+  release?: string;
   /** Avisa quem usa o componente se a release exibida é a vigente ou uma encerrada (ex.: esconder o selo de bloqueio da sprint) */
   onReleaseStateChange?: (state: "active" | "closed") => void;
 }
@@ -75,11 +73,10 @@ function ScopeBlock({ title, item, size = 128 }: { title: string; item: R2ItemCo
 
 /**
  * Progresso da Release em donuts: Épicos e Features separados (não misturados), com o % concluído no cabeçalho.
- * Filtro de Release: a vigente é tempo real; as anteriores vêm do snapshot do último dia da release.
+ * Computador de Bordo: só a release vigente (tempo real). Aba Apuração: a release encerrada escolhida no filtro de
+ * Release da aba (snapshot do último dia da release).
  */
-export default function R2Progress({ r2Progress, embedded = false, squadSlug, onReleaseStateChange }: R2ProgressProps) {
-  const [releases, setReleases] = useState<ReleaseOptionDto[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+export default function R2Progress({ r2Progress, embedded = false, squadSlug, release, onReleaseStateChange }: R2ProgressProps) {
   const [fetched, setFetched] = useState<ReleaseProgressDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -90,19 +87,18 @@ export default function R2Progress({ r2Progress, embedded = false, squadSlug, on
     let cancelled = false;
     setLoading(true);
     setError("");
-    const qs = selected ? `?release=${encodeURIComponent(selected)}` : "";
+    const qs = release ? `?release=${encodeURIComponent(release)}` : "";
     fetch(`/api/release-progress/${squadSlug}${qs}`, { cache: "no-store" })
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok) throw new Error(json.message || "Falha ao buscar o progresso da release");
         if (cancelled) return;
-        setReleases(json.releases as ReleaseOptionDto[]);
         setFetched(json.progress as ReleaseProgressDto);
       })
       .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : "Erro ao buscar o progresso da release"); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [squadSlug, selected, tick]);
+  }, [squadSlug, release, tick]);
 
   // Release vigente: atualiza a cada 2 min (tempo real). Encerrada é snapshot e não muda.
   const activeState = fetched?.state === "active";
@@ -123,9 +119,6 @@ export default function R2Progress({ r2Progress, embedded = false, squadSlug, on
   const donePct = total > 0 ? Math.round((done / total) * 100) : 0;
   const donutSize = embedded ? 112 : 128;
   const closed = fetched?.state === "closed";
-  const current = selected ?? fetched?.releaseName ?? "";
-
-  const selectCls = "theme-input min-w-0 max-w-full truncate rounded-md py-0.5 text-[11px]";
 
   return (
     <div className={embedded ? "" : "theme-section"}>
@@ -136,29 +129,9 @@ export default function R2Progress({ r2Progress, embedded = false, squadSlug, on
         <span className="ds-badge ds-badge-positive shrink-0">{donePct}% concluído</span>
       </div>
 
-      {squadSlug && releases.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <label className="flex min-w-0 max-w-full items-center gap-1.5 text-[11px] font-semibold t-secondary">
-            Release
-            <select
-              value={current}
-              onChange={(e) => setSelected(e.target.value)}
-              className={selectCls}
-              aria-label="Escolher a release do Progresso da Release"
-            >
-              {releases.map((r) => (
-                <option key={r.name} value={r.name}>
-                  {r.name}{r.state === "active" ? " · vigente" : ""} ({fmtDate(r.startDate)} – {fmtDate(r.releaseDate)})
-                </option>
-              ))}
-            </select>
-          </label>
-          {fetched && (
-            <span className="text-[11px] t-muted">
-              {closed ? `Snapshot de ${fmtDate(fetched.snapshotDate ?? fetched.releaseEndDate)}` : "Tempo real"}
-            </span>
-          )}
-        </div>
+      {/* Encerrada (aba Apuração): snapshot do último dia da release */}
+      {closed && fetched && (
+        <p className="-mt-2 mb-3 text-[11px] t-muted">Snapshot de {fmtDate(fetched.snapshotDate ?? fetched.releaseEndDate)}</p>
       )}
 
       <div className={loading ? "opacity-60 transition-opacity" : "transition-opacity"} aria-busy={loading}>

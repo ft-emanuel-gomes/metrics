@@ -22,6 +22,8 @@ import ThroughputDonuts from "@/components/dashboard/ThroughputDonuts";
 import FlowEfficiencyBars from "@/components/dashboard/FlowEfficiencyBars";
 import WipAgingChart from "@/components/dashboard/WipAgingChart";
 import SprintBurndown from "@/components/dashboard/SprintBurndown";
+import ArrivalThroughputChart from "@/components/dashboard/ArrivalThroughputChart";
+import UpstreamWipCard from "@/components/dashboard/UpstreamWipCard";
 import SprintExecutive from "@/components/dashboard/SprintExecutive";
 import LiveSprintMetrics from "@/components/dashboard/LiveSprintMetrics";
 import OccupationBars from "@/components/dashboard/OccupationBars";
@@ -332,6 +334,17 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
                 </div>
               )}
               <SprintBurndown squadSlug={slug} issueType={issueTypeParam} />
+            </div>
+            {/* Arrival & Throughput (3 últimas, vigente e próxima) e WIP Upstream (Backlog a Selecionado para Desenvolvimento) */}
+            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <ArrivalThroughputChart
+                squadSlug={slug}
+                issueType={issueTypeParam}
+                closedThroughput={data.periodMetrics
+                  .filter((p) => p.period.id !== undefined)
+                  .map((p) => ({ id: p.period.id as number, throughput: p.throughput.total }))}
+              />
+              <UpstreamWipCard squadSlug={slug} issueType={issueTypeParam} percentiles={data.percentiles} />
             </div>
           </>
         ) : (

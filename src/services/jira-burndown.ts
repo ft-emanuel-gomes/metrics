@@ -361,6 +361,32 @@ export async function fetchSprintBurndown(
 }
 
 /**
+ * Escopo em cards de uma sprint qualquer da squad (Arrival do Computador de Bordo): comprometidos no início +
+ * adicionados durante, com a MESMA conta do Burndown em cards (janela da sprint, filtro de tipos, trabalho concluído
+ * antes da janela fora). Concluída: lida até o encerramento; vigente: até agora.
+ */
+export async function fetchSprintCardScope(
+  squad: SquadConfig,
+  sprint: SprintData,
+  issueTypeFilter?: (type: string) => boolean
+): Promise<{ committed: number; added: number; completed: number }> {
+  const isClosed = sprint.state === "closed";
+  const end = isClosed ? sprint.completeDate || sprint.endDate : sprint.endDate;
+  const windowStartMs = await resolveWindowStartMs(squad.boardId, sprint);
+  const raw = await searchAll(
+    `project = "${squad.project}" AND sprint = ${sprint.id} AND issuetype in ${STANDARD_TYPES} AND ${EXCLUDED}`,
+    ["issuetype", "status", "created"]
+  );
+  const issues: BurndownIssue[] = [];
+  for (const r of raw) {
+    if (issueTypeFilter && !issueTypeFilter(r.fields.issuetype.name)) continue;
+    const { transitions, sprintAddedAt } = await readHistory(r, sprint.id);
+    issues.push({ key: r.key, issueType: r.fields.issuetype.name, status: r.fields.status.name, created: r.fields.created, transitions, sprintAddedAt });
+  }
+  const res = calculateSprintBurndown(issues, { id: sprint.id, name: sprint.name, startDate: sprint.startDate, endDate: end }, isClosed ? new Date(end) : new Date(), "cards", { windowStartMs });
+  return { committed: res.committed, added: res.added, completed: res.completed };
+}
+/**
  * Lista do filtro "Colaborador": SÓ os integrantes apontados na capacidade da sprint escolhida (Central
  * Administrativa), por nome, com "Sem responsável" por último. Sprint sem configuração por integrante (formato
  * antigo): integrantes ativos vinculados à squad. Squad sem nenhum integrante vinculado: quem tem itens na sprint.

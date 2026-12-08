@@ -1,6 +1,6 @@
 import { StatusTransition } from "@/services/jira-changelog";
 import { calendarDaysBetween } from "@/lib/utils";
-import { CYCLE_TIME_START_STATUSES, isPreFlowStatus } from "@/config/status-mapping";
+import { CYCLE_TIME_START_STATUSES, isPreFlowStatus, isUpstreamStatus } from "@/config/status-mapping";
 import type { KpiItem } from "@/adapters/types";
 
 /**
@@ -142,6 +142,21 @@ export function findFlowStart(transitions: StatusTransition[], created?: string)
 }
 
 /**
+ * Início da contagem do WIP Upstream: a ÚLTIMA entrada no Upstream (Backlog a Selecionado para Desenvolvimento).
+ * Regra de negócio: andar dentro do Upstream (Backlog → Refinamento → Selecionado) NÃO zera; sair para o fluxo
+ * (To Do, In Progress...) e voltar ao Upstream recomeça a contagem na volta. Card que nasceu no Upstream e nunca
+ * saiu dele conta da data de criação. Sem dado suficiente: null.
+ */
+export function findUpstreamStart(transitions: StatusTransition[], created?: string): string | null {
+  const bornInUpstream = transitions.length === 0 || isUpstreamStatus(transitions[0].fromStatus);
+  let start: string | null = bornInUpstream && created ? created : null;
+  for (const t of transitions) {
+    if (isUpstreamStatus(t.toStatus) && !isUpstreamStatus(t.fromStatus)) start = t.timestamp;
+  }
+  return start;
+}
+
+/**
  * Calcula o aging de uma issue em WIP: dias corridos desde a entrada no fluxo (ver findFlowStart).
  *
  * @param transitions - Changelog da issue (ordenado cronologicamente)
@@ -168,7 +183,9 @@ export function calculateIssueAging(
  */
 export function calculateWipAging(
   issues: { key: string; summary: string; status: string; created?: string; flagged?: boolean; flaggedSince?: string; transitions: StatusTransition[] }[],
-  referenceDate: Date = new Date()
+  referenceDate: Date = new Date(),
+  /** Início da contagem: entrada no fluxo (WIP Aging, padrão) ou última entrada no Upstream (findUpstreamStart). */
+  startOf: (transitions: StatusTransition[], created?: string) => string | null = findFlowStart
 ): WipAgingResult {
   if (issues.length === 0) {
     return {
@@ -184,8 +201,13 @@ export function calculateWipAging(
 
   // Calcular aging de cada issue
   const issuesWithAging: WipIssueAging[] = issues.map((issue) => {
-    const agingDays = calculateIssueAging(issue.transitions, referenceDate, issue.created);
-    const flowStart = findFlowStart(issue.transitions, issue.created);
+    const flowStart = startOf(issue.transitions, issue.created);
+    const agingDays =
+      startOf === findFlowStart
+        ? calculateIssueAging(issue.transitions, referenceDate, issue.created)
+        : flowStart
+          ? Math.max(0, calendarDaysBetween(new Date(flowStart), referenceDate))
+          : 0;
     const lastTransition = issue.transitions[issue.transitions.length - 1];
 
     return {

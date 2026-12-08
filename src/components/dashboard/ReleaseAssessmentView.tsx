@@ -6,6 +6,15 @@
 import { useEffect, useState } from "react";
 import type { ReleaseAssessmentResponse } from "@/services/release-assessment";
 import FilterDropdown from "@/components/ui/FilterDropdown";
+import R2Progress from "./R2Progress";
+
+/** Progresso vazio enquanto a API do Progresso da Release responde */
+const EMPTY_PROGRESS = {
+  epics: { total: 0, done: 0, inProgress: 0, pending: 0 },
+  features: { total: 0, done: 0, inProgress: 0, pending: 0 },
+  releaseName: "",
+  deadline: "",
+};
 
 const TZ = "America/Sao_Paulo";
 const fmtIso = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: TZ });
@@ -124,6 +133,9 @@ export default function ReleaseAssessmentView({ squadSlug, issueType }: { squadS
           </section>
         </>
       )}
+
+      {/* Progresso da Release (Épicos e Features) da release escolhida no filtro: snapshot do último dia */}
+      {rel && <R2Progress r2Progress={EMPTY_PROGRESS} squadSlug={squadSlug} release={rel.name} />}
     </div>
   );
 }

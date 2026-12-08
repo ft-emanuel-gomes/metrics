@@ -1,0 +1,80 @@
+import { describe, it, expect } from "vitest";
+import { buildArrivalThroughput, calendarDaysSpan, median, type ArrivalThroughputInput } from "../../src/metrics/arrival-throughput";
+import { calculateWipAging, findUpstreamStart } from "../../src/metrics/wip-aging";
+import { isUpstreamStatus } from "../../src/config/status-mapping";
+
+const tr = (fromStatus: string, toStatus: string, timestamp: string) => ({ fromStatus, toStatus, timestamp });
+
+describe("findUpstreamStart (WIP Upstream)", () => {
+  it("nasceu no Backlog e só andou dentro do Upstream: conta da criação", () => {
+    const t = [tr("Backlog", "Refinamento Técnico", "2026-11-10T10:00:00Z"), tr("Refinamento Técnico", "Selected for Development", "2026-11-20T10:00:00Z")];
+    expect(findUpstreamStart(t, "2026-11-01T10:00:00Z")).toBe("2026-11-01T10:00:00Z");
+  });
+
+  it("voltou do fluxo para o Upstream: conta da última volta", () => {
+    const t = [
+      tr("Backlog", "To Do", "2026-11-05T10:00:00Z"),
+      tr("To Do", "Refinamento Técnico", "2026-11-12T10:00:00Z"),
+      tr("Refinamento Técnico", "Backlog", "2026-11-15T10:00:00Z"),
+    ];
+    expect(findUpstreamStart(t, "2026-11-01T10:00:00Z")).toBe("2026-11-12T10:00:00Z");
+  });
+
+  it("sem histórico: data de criação", () => {
+    expect(findUpstreamStart([], "2026-11-01T10:00:00Z")).toBe("2026-11-01T10:00:00Z");
+  });
+
+  it("status em qualquer grafia; Lista de Pendências não é Upstream", () => {
+    expect(isUpstreamStatus("REFINAMENTO TÉCNICO")).toBe(true);
+    expect(isUpstreamStatus("Selecionado para Desenvolvimento")).toBe(true);
+    expect(isUpstreamStatus("Lista de Pendências")).toBe(false);
+    expect(isUpstreamStatus("To Do")).toBe(false);
+  });
+
+  it("calculateWipAging com a regra do Upstream: idade pela última entrada", () => {
+    const res = calculateWipAging(
+      [{ key: "RF-1", summary: "x", status: "Backlog", created: "2026-11-01T12:00:00Z", transitions: [tr("To Do", "Backlog", "2026-11-20T12:00:00Z")] }],
+      new Date("2026-11-30T12:00:00Z"),
+      findUpstreamStart
+    );
+    expect(res.issues[0].agingDays).toBe(10);
+  });
+});
+
+describe("Arrival & Throughput rate", () => {
+  const closed = (id: number, start: string, end: string, arrival: number, throughput: number): ArrivalThroughputInput => ({
+    id, name: `S${id}`, state: "closed", startDate: start, endDate: end, arrival, throughput,
+  });
+
+  it("dias corridos fracionários, mínimo 1; mediana", () => {
+    expect(calendarDaysSpan("2026-11-01T00:00:00Z", "2026-11-15T00:00:00Z")).toBe(14);
+    expect(calendarDaysSpan("2026-11-01T00:00:00Z", "2026-11-01T05:00:00Z")).toBe(1);
+    expect(median([3, 1, 2])).toBe(2);
+    expect(median([])).toBeNull();
+  });
+
+  it("concluídas, vigente (Throughput até agora) e próxima projetada pela mediana", () => {
+    const sprints: ArrivalThroughputInput[] = [
+      { id: 5, name: "S5", state: "future", startDate: "2026-12-15T00:00:00Z", endDate: "2026-12-29T00:00:00Z", arrival: 28, throughput: null },
+      closed(1, "2026-10-06T00:00:00Z", "2026-10-20T00:00:00Z", 28, 14), // 1,00
+      closed(2, "2026-10-20T00:00:00Z", "2026-11-03T00:00:00Z", 14, 28), // 2,00
+      closed(3, "2026-11-03T00:00:00Z", "2026-11-17T00:00:00Z", 21, 21), // 1,50
+      { id: 4, name: "S4", state: "active", startDate: "2026-12-01T00:00:00Z", endDate: "2026-12-15T00:00:00Z", arrival: 28, throughput: 10 },
+    ];
+    const pts = buildArrivalThroughput(sprints, new Date("2026-12-06T00:00:00Z"));
+    expect(pts.map((p) => p.id)).toEqual([1, 2, 3, 4, 5]);
+    expect(pts[0]).toMatchObject({ arrivalRate: 2, throughputRate: 1, projected: false });
+    // Vigente: Arrival pela duração planejada (14d), Throughput pelos dias até agora (5d)
+    expect(pts[3]).toMatchObject({ arrivalRate: 2, throughputRate: 2, throughputDays: 5 });
+    // Próxima: Arrival = planejados / 14d; Throughput = mediana(1; 2; 1,5) = 1,5
+    expect(pts[4]).toMatchObject({ arrivalRate: 2, throughputRate: 1.5, projected: true, throughput: null });
+  });
+
+  it("próxima sem datas no Jira usa a duração mediana das concluídas", () => {
+    const pts = buildArrivalThroughput([
+      closed(1, "2026-10-06T00:00:00Z", "2026-10-20T00:00:00Z", 14, 14),
+      { id: 2, name: "S2", state: "future", arrival: 7, throughput: null },
+    ]);
+    expect(pts[1]).toMatchObject({ arrivalDays: 14, arrivalRate: 0.5, estimatedDuration: true });
+  });
+});

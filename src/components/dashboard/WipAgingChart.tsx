@@ -10,6 +10,16 @@ interface WipAgingChartProps {
   percentiles?: { p50: number | null; p85: number | null; p95: number | null };
   /** Dentro de outro card (sem moldura própria). */
   embedded?: boolean;
+  /** Título do card (padrão: WIP Aging). O total de itens é acrescentado. */
+  title?: string;
+  /** Colunas do gráfico, na ordem do quadro (padrão: colunas do fluxo downstream). */
+  columns?: string[];
+  /** Selo à direita do título (padrão: "Tempo real"). */
+  badge?: string;
+  /** Onde a idade é contada: "no fluxo" (WIP Aging) ou "no upstream" (WIP Upstream). */
+  agePlace?: string;
+  /** Texto quando não há itens. */
+  emptyText?: string;
 }
 
 // Colunas do fluxo, na ordem em que o card percorre o quadro. Status fora da lista entram no final.
@@ -61,7 +71,16 @@ function readRamp(mode: "light" | "dark"): { c: string; o: number }[] {
  * cada bolinha é um card (halos sobrepostos mostram a concentração). Fundo em degradê roxo cuja
  * intensidade cresce com a idade; linhas tracejadas marcam P50/P85/P95 do Cycle Time.
  */
-export default function WipAgingChart({ wipAging, percentiles, embedded = false }: WipAgingChartProps) {
+export default function WipAgingChart({
+  wipAging,
+  percentiles,
+  embedded = false,
+  title = "WIP Aging — itens em andamento",
+  columns: columnsProp,
+  badge = "Tempo real",
+  agePlace = "no fluxo",
+  emptyText = "Nenhum item em andamento no momento.",
+}: WipAgingChartProps) {
   const t = useChartTheme();
   // Bolinha sob o mouse e posição dela no gráfico (px): o tooltip é desenhado a partir disso, nunca de outro card
   const [hover, setHover] = useState<{ dot: Dot; cx: number; cy: number } | null>(null);
@@ -74,8 +93,9 @@ export default function WipAgingChart({ wipAging, percentiles, embedded = false 
 
   const { columns, dots, yMax } = useMemo(() => {
     const present = new Set(wipAging.issues.map((i) => i.status));
-    const extra = Array.from(present).filter((s) => !FLOW_COLUMNS.includes(s));
-    const columns = [...FLOW_COLUMNS, ...extra];
+    const base = columnsProp ?? FLOW_COLUMNS;
+    const extra = Array.from(present).filter((s) => !base.includes(s));
+    const columns = [...base, ...extra];
     const maxAge = Math.max(0, ...wipAging.issues.map((i) => i.agingDays));
     const yMax = Math.max(10, Math.ceil((Math.max(maxAge, p95) * 1.08) / 5) * 5);
     const dotDays = (DOT_PX / PLOT_H) * yMax;
@@ -102,7 +122,7 @@ export default function WipAgingChart({ wipAging, percentiles, embedded = false 
     // Bloqueados por último: o círculo vermelho fica por cima dos halos vizinhos
     dots.sort((a, b) => Number(a.blocked) - Number(b.blocked));
     return { columns, dots, yMax };
-  }, [wipAging.issues, p95]);
+  }, [wipAging.issues, p95, columnsProp]);
 
   const counts = columns.map((c) => wipAging.issues.filter((i) => i.status === c).length);
   const blockedCount = wipAging.issues.filter((i) => i.blocked).length;
@@ -114,15 +134,15 @@ export default function WipAgingChart({ wipAging, percentiles, embedded = false 
     <div className={embedded ? "relative flex flex-1 flex-col justify-center" : "theme-section relative flex flex-col"}>
       <div className="mb-3 flex items-start justify-between gap-3">
         <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">
-          WIP Aging — itens em andamento ({wipAging.totalWip} total)
+          {title} ({wipAging.totalWip} total)
         </h3>
         <span className="shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold" style={{ background: "var(--ds-color-feedback-primary-surface)", color: "var(--ds-color-feedback-primary-label)" }}>
-          Tempo real
+          {badge}
         </span>
       </div>
 
       {wipAging.totalWip === 0 ? (
-        <p className="py-10 text-center text-[11px] t-muted">Nenhum item em andamento no momento.</p>
+        <p className="py-10 text-center text-[11px] t-muted">{emptyText}</p>
       ) : (
         <div style={{ position: "relative", width: "100%", flex: "1 1 auto", minHeight: CHART_H, maxHeight: Math.round(CHART_H * 1.7) }}>
           <div ref={plotRef} style={{ position: "absolute", inset: 0 }} onMouseLeave={() => setHover(null)}>
@@ -172,7 +192,7 @@ export default function WipAgingChart({ wipAging, percentiles, embedded = false 
                 tickLine={false}
                 width={40}
                 allowDecimals={false}
-                label={{ value: "Dias no fluxo", angle: -90, position: "insideLeft", fill: t.muted, fontSize: 9, dx: 4 }}
+                label={{ value: `Dias ${agePlace}`, angle: -90, position: "insideLeft", fill: t.muted, fontSize: 9, dx: 4 }}
               />
               <CartesianGrid stroke="none" />
               <ReferenceArea x1={-0.5} x2={columns.length - 0.5} y1={0} y2={yMax} fill="url(#wip-heat)" fillOpacity={1} stroke="none" ifOverflow="hidden" />
@@ -259,7 +279,7 @@ export default function WipAgingChart({ wipAging, percentiles, embedded = false 
               >
                 <div style={{ fontWeight: 600 }}>{d.key}</div>
                 <div style={{ color: t.body, margin: "2px 0 4px" }}>{d.summary}</div>
-                <div><strong>{d.y}</strong> dias no fluxo{d.daysInStatus !== undefined && <span style={{ color: t.muted }}> · {d.daysInStatus}d em {d.status}</span>}</div>
+                <div><strong>{d.y}</strong> dias {agePlace}{d.daysInStatus !== undefined && <span style={{ color: t.muted }}> · {d.daysInStatus}d em {d.status}</span>}</div>
                 {d.blocked && <div style={{ color: t.negative, fontWeight: 600, marginTop: 2 }}>Bloqueado{d.blockedDays !== undefined ? ` ${blockedLabel(d.blockedDays)}` : ""}: impedimento marcado no Jira</div>}
                 <div style={{ color: t.muted, fontSize: 10, marginTop: 2 }}>Clique para abrir no Jira</div>
               </div>
@@ -274,7 +294,7 @@ export default function WipAgingChart({ wipAging, percentiles, embedded = false 
           {over85 === 0
             ? `Nenhum card passou do P85 (${p85}d).`
             : `${over85} de ${wipAging.totalWip} cards já passaram do P85 do Cycle Time (${p85}d).`}{" "}
-          Mais antigo: {oldest.key}, {oldest.agingDays}d no fluxo (em {oldest.status}).
+          Mais antigo: {oldest.key}, {oldest.agingDays}d {agePlace} (em {oldest.status}).
         </p>
       )}
       {blockedCount > 0 && (

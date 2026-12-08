@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSquad } from "@/services/squad-registry";
 import { getAuthSession } from "@/services/auth-session";
+import { canViewApuracao } from "@/lib/apuracao-access-rules";
 import { getReleaseProgress, listReleaseOptions } from "@/services/release-progress";
 
 // Release vigente é tempo real; as encerradas vêm do snapshot no S3. Sem cache do Next.
@@ -15,7 +16,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   // Mesmas regras de acesso da página do dashboard
   const session = await getAuthSession();
   if (!session) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
-  if (!session.isAdmin && !session.allowedSquads.includes(slug)) return NextResponse.json({ error: "SQUAD_NOT_FOUND" }, { status: 404 });
+  const fullAccess = session.isAdmin || session.allowedSquads.includes(slug);
+  if (!fullAccess && !canViewApuracao(session, slug)) return NextResponse.json({ error: "SQUAD_NOT_FOUND" }, { status: 404 });
 
   const noStore = { "Cache-Control": "no-store" };
   try {
@@ -24,6 +26,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const target = requested ? releases.find((r) => r.name === requested) : (releases.find((r) => r.state === "active") ?? releases[0]);
     // Release fora do filtro (R1, futura ou inexistente): a API recusa
     if (!target) return NextResponse.json({ error: "RELEASE_NOT_FOUND", releases }, { status: 400, headers: noStore });
+    // Vigente = Computador de Bordo (acesso completo à squad); encerradas = aba Apuração (admin ou lista "Acesso à Apuração")
+    const allowed = target.state === "active" ? fullAccess : canViewApuracao(session, slug);
+    if (!allowed) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore });
 
     const progress = await getReleaseProgress(squad, target.name);
     return NextResponse.json({ releases, progress }, { headers: noStore });

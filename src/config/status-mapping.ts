@@ -87,6 +87,31 @@ export function isPreFlowStatus(status: string): boolean {
 }
 
 /**
+ * WIP Upstream (Computador de Bordo): status de Backlog a Selecionado para Desenvolvimento, NA ORDEM do quadro.
+ * São os status antes do fluxo, sem Lista de Pendências (regra geral: Lista de Pendências é desconsiderada).
+ */
+export const UPSTREAM_STATUS_ORDER = [
+  "Backlog",
+  "Business Definition",
+  "Refinamento de Negócio",
+  "Refinamento de Negócios",
+  "Refinamento Técnico",
+  "Selected for Development",
+  "Selecionado para Desenvolvimento",
+];
+const UPSTREAM_NORMALIZED = UPSTREAM_STATUS_ORDER.map(normStatus);
+
+/** Status do Upstream, em qualquer grafia ("REFINAMENTO TÉCNICO" = "Refinamento Técnico"). */
+export function isUpstreamStatus(status: string): boolean {
+  return UPSTREAM_NORMALIZED.includes(normStatus(status));
+}
+
+/** Posição do status na ordem do Upstream (para as colunas do gráfico); fora da lista = -1. */
+export function upstreamStatusRank(status: string): number {
+  return UPSTREAM_NORMALIZED.indexOf(normStatus(status));
+}
+
+/**
  * Nomes de status que indicam fim do Cycle Time
  * (última transição PARA um desses = ponto de chegada)
  */

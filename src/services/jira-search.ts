@@ -713,6 +713,35 @@ export async function fetchWipIssues(project: string, activeSprintId?: number): 
   return allIssues;
 }
 
+/** Tipos do WIP Upstream: standard issues, sem Kaizen e Design (regra de negócio do Computador de Bordo). */
+export const UPSTREAM_ISSUE_TYPES = ["História", "Story", "Bug", "Technical Debt", "Task", "Spike"];
+
+/**
+ * Cards no Upstream (Backlog a Selecionado para Desenvolvimento), mesmo fora de sprint, com o impedimento (Flagged).
+ * `statuses` = nomes exatos dos status do Upstream que existem no projeto (o JQL recusa status inexistente).
+ */
+export async function fetchUpstreamIssues(project: string, statuses: string[]): Promise<JiraIssue[]> {
+  if (statuses.length === 0) return [];
+  const quote = (s: string) => `"${s.replace(/"/g, '\\"')}"`;
+  const jql = `project = "${project}" AND status in (${statuses.map(quote).join(", ")}) AND issuetype in (${UPSTREAM_ISSUE_TYPES.map(quote).join(", ")})`;
+  const client = getJiraClient();
+  const all: JiraIssue[] = [];
+  let nextPageToken: string | undefined = undefined;
+  let hasMore = true;
+  do {
+    const body: Record<string, unknown> = {
+      jql,
+      fields: ["summary", "status", "issuetype", "created", "resolutiondate", JIRA_FLAGGED_FIELD],
+      maxResults: 100,
+    };
+    if (nextPageToken) body.nextPageToken = nextPageToken;
+    const response = await client.post<JiraSearchResponse>("/rest/api/3/search/jql", body);
+    all.push(...response.issues.map(mapRawIssue));
+    nextPageToken = response.nextPageToken;
+    hasMore = !response.isLast && !!nextPageToken;
+  } while (hasMore);
+  return all;
+}
 /**
  * Busca issues em andamento (WIP) com Original Estimate — para Agile IA.
  * Retorna key + originalEstimateSeconds das Standard Issues no fluxo.
