@@ -546,7 +546,7 @@ export default function SprintExecutive({ squadSlug, issueType, releaseProgress 
       <div>
         <div className="min-w-0">
           <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--ds-color-content-caption)" }}>
-            Features priorizadas ({t.features.total})
+            Features priorizadas na Sprint ({t.features.total})
           </p>
           {data.features.length === 0 ? (
             <p className="py-3 text-[12px] t-muted">Nenhum card da sprint está ligado a uma Feature.</p>
