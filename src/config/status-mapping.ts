@@ -127,6 +127,11 @@ export function isUpstreamStatus(status: string): boolean {
   return UPSTREAM_NORMALIZED.includes(normStatus(status));
 }
 
+/** Backlog: coluna de ESPERA do WIP Upstream (aparece para mostrar o gargalo, sem contar tempo de fluxo). */
+export function isBacklogStatus(status: string): boolean {
+  return normStatus(status) === "backlog";
+}
+
 /** Posição do status na ordem do Upstream (para as colunas do gráfico); fora da lista = -1. */
 export function upstreamStatusRank(status: string): number {
   return UPSTREAM_NORMALIZED.indexOf(normStatus(status));

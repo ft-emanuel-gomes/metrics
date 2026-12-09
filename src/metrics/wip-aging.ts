@@ -88,15 +88,24 @@ export interface WipIssueAging {
   blocked: boolean;
   /** Dias corridos com o impedimento ativo (desde a última vez que a bandeira foi colocada). Só quando bloqueado e com histórico. */
   blockedDays?: number;
+  /** Status de espera (To Do / Backlog): não conta tempo de fluxo; agingDays = dias parado no status */
+  waiting?: boolean;
 }
 
 /**
  * Resultado completo de WIP Aging (Kanban only).
  */
 export interface WipAgingResult {
+  /** Só cards do fluxo (sem os de espera) */
   totalWip: number;
   buckets: AgingBucket[];
+  /** Cards do fluxo: idade = dias no fluxo (base do P85, KPI e insights) */
   issues: WipIssueAging[];
+  /**
+   * Cards em status de ESPERA (To Do no WIP Aging; Backlog no WIP Upstream), regra de 09/12/2026: aparecem no gráfico
+   * para dar visibilidade do gargalo, mas o tempo deles NÃO é tempo de fluxo. agingDays = dias parado no status.
+   */
+  waiting?: WipIssueAging[];
 }
 
 /**
@@ -186,10 +195,16 @@ export function calculateWipAging(
   issues: { key: string; summary: string; status: string; created?: string; flagged?: boolean; flaggedSince?: string; transitions: StatusTransition[] }[],
   referenceDate: Date = new Date(),
   /** Início da contagem: entrada no fluxo (WIP Aging, padrão) ou última entrada no Upstream (findUpstreamStart). */
-  startOf: (transitions: StatusTransition[], created?: string) => string | null = findFlowStart
+  startOf: (transitions: StatusTransition[], created?: string) => string | null = findFlowStart,
+  /** isWaiting = status de espera, mostrado sem contar tempo de fluxo (padrão do WIP Aging: To Do). */
+  opts: { isWaiting?: (status: string) => boolean } = {}
 ): WipAgingResult {
-  // WIP Aging: card em To Do ainda não entrou no fluxo (ponto de compromisso = Em Progresso), fica de fora
-  if (startOf === findFlowStart) issues = issues.filter((i) => !isTodoStatus(i.status));
+  // Status de ESPERA (WIP Aging: To Do; WIP Upstream: Backlog): o card aparece no gráfico para mostrar o gargalo,
+  // mas o tempo nele NÃO é tempo de fluxo. Fica fora de totalWip, buckets, P85 e KPI (lista à parte: waiting).
+  const isWaiting = opts.isWaiting ?? (startOf === findFlowStart ? isTodoStatus : () => false);
+  const waiting = issues.filter((i) => isWaiting(i.status)).map((i) => waitingAging(i, referenceDate));
+  waiting.sort((a, b) => b.agingDays - a.agingDays);
+  issues = issues.filter((i) => !isWaiting(i.status));
   if (issues.length === 0) {
     return {
       totalWip: 0,
@@ -199,6 +214,7 @@ export function calculateWipAging(
         percentage: 0,
       })),
       issues: [],
+      waiting,
     };
   }
 
@@ -252,5 +268,39 @@ export function calculateWipAging(
     totalWip,
     buckets,
     issues: issuesWithAging,
+    waiting,
+  };
+}
+
+/**
+ * Card em status de ESPERA (To Do / Backlog): idade = dias corridos parado no status atual (desde a última entrada
+ * nele; sem histórico, desde a criação). É só visibilidade de gargalo: não é tempo de fluxo.
+ */
+function waitingAging(
+  issue: { key: string; summary: string; status: string; created?: string; flagged?: boolean; flaggedSince?: string; transitions: StatusTransition[] },
+  referenceDate: Date
+): WipIssueAging {
+  let since = issue.created ?? "";
+  for (let i = issue.transitions.length - 1; i >= 0; i--) {
+    if (issue.transitions[i].toStatus === issue.status) {
+      since = issue.transitions[i].timestamp;
+      break;
+    }
+  }
+  const lastTransition = issue.transitions[issue.transitions.length - 1];
+  const days = since ? Math.max(0, calendarDaysBetween(new Date(since), referenceDate)) : 0;
+  return {
+    key: issue.key,
+    summary: issue.summary,
+    status: issue.status,
+    agingDays: days,
+    flowStartDate: "",
+    daysInCurrentStatus: days,
+    lastTransitionDate: lastTransition?.timestamp || "",
+    blocked: issue.flagged === true,
+    waiting: true,
+    ...(issue.flagged === true && issue.flaggedSince
+      ? { blockedDays: Math.max(0, calendarDaysBetween(new Date(issue.flaggedSince), referenceDate)) }
+      : {}),
   };
 }

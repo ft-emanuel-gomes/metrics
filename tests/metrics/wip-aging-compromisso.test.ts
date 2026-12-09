@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { calculateWipAging, findFlowStart } from "../../src/metrics/wip-aging";
+import { calculateWipAging, findFlowStart, findUpstreamStart } from "../../src/metrics/wip-aging";
+import { isBacklogStatus } from "../../src/config/status-mapping";
 
 // Regra de 09/12/2026: o WIP Aging conta os dias no fluxo a partir do ponto de compromisso (Em Progresso).
 const tr = (fromStatus: string, toStatus: string, timestamp: string) => ({ fromStatus, toStatus, timestamp });
@@ -13,7 +14,7 @@ describe("WIP Aging a partir de Em Progresso", () => {
     expect(res.issues[0].agingDays).toBe(9);
   });
 
-  it("cards em To Do ficam fora do WIP Aging", () => {
+  it("cards em To Do aparecem como ESPERA (gargalo), fora da contagem de fluxo", () => {
     const res = calculateWipAging(
       [
         { key: "LC-1", summary: "x", status: "To Do", created: "2026-11-01T12:00:00Z", transitions: [tr("Backlog", "To Do", "2026-11-20T12:00:00Z")] },
@@ -24,6 +25,23 @@ describe("WIP Aging a partir de Em Progresso", () => {
     expect(res.totalWip).toBe(1);
     expect(res.issues.map((i) => i.key)).toEqual(["LC-2"]);
     expect(res.issues[0].agingDays).toBe(5); // pulou Em Progresso: conta do primeiro status depois dele
+    // To Do continua visível: 20 dias parado em To Do, sem entrar no total, nos buckets nem no P85
+    expect(res.waiting).toEqual([expect.objectContaining({ key: "LC-1", agingDays: 20, waiting: true })]);
+    expect(res.buckets.reduce((s, b) => s + b.count, 0)).toBe(1);
+  });
+
+  it("WIP Upstream: Backlog aparece como espera, Business Definition em diante conta", () => {
+    const res = calculateWipAging(
+      [
+        { key: "RF-1", summary: "x", status: "Backlog", created: "2026-09-01T12:00:00Z", transitions: [] },
+        { key: "RF-2", summary: "y", status: "Business Definition", created: "2026-09-01T12:00:00Z", transitions: [tr("Backlog", "Business Definition", "2026-12-01T12:00:00Z")] },
+      ],
+      REF,
+      findUpstreamStart,
+      { isWaiting: isBacklogStatus }
+    );
+    expect(res.issues.map((i) => [i.key, i.agingDays])).toEqual([["RF-2", 9]]);
+    expect(res.waiting?.map((i) => [i.key, i.agingDays])).toEqual([["RF-1", 100]]);
   });
 
   it("voltar para To Do zera; recomeça na próxima entrada em Em Progresso", () => {

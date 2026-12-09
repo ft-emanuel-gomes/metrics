@@ -25,7 +25,7 @@ import { DEFAULT_ISSUE_TYPES } from "../src/services/dashboard-data";
     const t1 = Date.now();
     const up = await fetchUpstreamWip(squad, filter);
     const byStatus = up.columns.map((c) => `${c}=${up.wip.issues.filter((i) => i.status === c).length}`).join(", ");
-    console.log(`  upstream: ${up.wip.totalWip} cards | colunas: ${byStatus} | mais antigo: ${up.wip.issues[0]?.key ?? "-"} ${up.wip.issues[0]?.agingDays ?? ""}d | bloqueados ${up.wip.issues.filter((i) => i.blocked).length} | ${((Date.now() - t1) / 1000).toFixed(1)}s`);
+    console.log(`  upstream: ${up.wip.totalWip} cards | colunas: ${byStatus} | mais antigo: ${up.wip.issues[0]?.key ?? "-"} ${up.wip.issues[0]?.agingDays ?? ""}d | espera ${up.wip.waiting?.length ?? 0} (mais antigo ${up.wip.waiting?.[0]?.key ?? "-"} ${up.wip.waiting?.[0]?.agingDays ?? ""}d) | bloqueados ${up.wip.issues.filter((i) => i.blocked).length} | ${((Date.now() - t1) / 1000).toFixed(1)}s`);
     const ra = await fetchReleaseAssessment(squad, undefined, DEFAULT_ISSUE_TYPES);
     console.log(`  releases da Apuração: ${ra.releases.map((r) => r.name).join(" | ")}`);
   }

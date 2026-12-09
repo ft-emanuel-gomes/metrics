@@ -12,7 +12,7 @@ import { getJiraClient } from "./jira-client";
 import { getCacheManager } from "@/cache/cache-manager";
 import { fetchUpstreamIssues, type JiraIssue } from "./jira-search";
 import { fetchChangelogsBatch, fetchFlaggedSinceBatch, type StatusTransition } from "./jira-changelog";
-import { isUpstreamStatus, upstreamStatusRank } from "@/config/status-mapping";
+import { isBacklogStatus, isUpstreamStatus, upstreamStatusRank } from "@/config/status-mapping";
 import { calculateWipAging, findUpstreamStart, type WipAgingResult } from "@/metrics/wip-aging";
 
 const CACHE_TTL_S = 600;
@@ -30,11 +30,16 @@ interface CachedUpstream {
   fetchedAt: string;
 }
 
-/** Status do Upstream que existem no workflow do projeto (nomes exatos do Jira), na ordem do Upstream. */
+/**
+ * Colunas do WIP Upstream que existem no workflow do projeto (nomes exatos do Jira): Backlog (espera) primeiro e,
+ * depois, os status do Upstream na ordem do quadro.
+ */
 async function projectUpstreamStatuses(project: string): Promise<string[]> {
   const types = await getJiraClient().get<{ statuses: { name: string }[] }[]>(`/rest/api/3/project/${encodeURIComponent(project)}/statuses`);
-  const names = new Set(types.flatMap((t) => t.statuses.map((s) => s.name)).filter(isUpstreamStatus));
-  return [...names].sort((a, b) => upstreamStatusRank(a) - upstreamStatusRank(b));
+  const all = new Set(types.flatMap((t) => t.statuses.map((s) => s.name)));
+  const backlog = [...all].filter(isBacklogStatus);
+  const upstream = [...all].filter(isUpstreamStatus).sort((a, b) => upstreamStatusRank(a) - upstreamStatusRank(b));
+  return [...backlog, ...upstream];
 }
 
 async function loadUpstream(project: string): Promise<CachedUpstream> {
@@ -56,6 +61,7 @@ async function loadUpstream(project: string): Promise<CachedUpstream> {
 
 export async function fetchUpstreamWip(squad: SquadConfig, typeFilter: (type: string) => boolean): Promise<UpstreamWipResponse> {
   const { columns, issues, fetchedAt } = await loadUpstream(squad.project);
-  const wip = calculateWipAging(issues.filter((i) => typeFilter(i.issueType)), new Date(), findUpstreamStart);
+  // Backlog = espera: aparece no gráfico (gargalo), sem contar tempo de fluxo (regra de 09/12/2026)
+  const wip = calculateWipAging(issues.filter((i) => typeFilter(i.issueType)), new Date(), findUpstreamStart, { isWaiting: isBacklogStatus });
   return { wip, columns, fetchedAt };
 }
