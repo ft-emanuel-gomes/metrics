@@ -89,6 +89,8 @@ export default function WipAgingChart({
   const t = useChartTheme();
   // Bolinha sob o mouse e posição dela no gráfico (px): o tooltip é desenhado a partir disso, nunca de outro card
   const [hover, setHover] = useState<{ dot: Dot; cx: number; cy: number } | null>(null);
+  // Zoom por coluna: a coluna escolhida ocupa o gráfico inteiro, um card por posição (sem bolinhas empilhadas)
+  const [zoomCol, setZoomCol] = useState<string | null>(null);
   const plotRef = useRef<HTMLDivElement | null>(null);
   const ramp = useMemo(() => readRamp(t.mode), [t.mode]);
 
@@ -148,6 +150,37 @@ export default function WipAgingChart({
     return { columns, dots, yMax };
   }, [all, wipAging.issues, p95, columnsProp]);
 
+  // Zoom: cards da coluna do mais antigo para o mais novo (espera: pelo tempo parado no status), um por posição
+  const zoomDots: Dot[] = useMemo(() => {
+    if (!zoomCol) return [];
+    return all
+      .filter((i) => i.status === zoomCol)
+      .sort((a, b) => b.agingDays - a.agingDays || (b.daysInCurrentStatus ?? 0) - (a.daysInCurrentStatus ?? 0))
+      .map((c, i) => ({
+        x: i,
+        y: Math.min(c.agingDays, yMax),
+        days: c.agingDays,
+        key: c.key,
+        summary: c.summary,
+        status: c.status,
+        daysInStatus: c.daysInCurrentStatus,
+        blocked: c.blocked === true,
+        blockedDays: c.blockedDays,
+        waiting: c.waiting === true,
+      }));
+  }, [zoomCol, all, yMax]);
+  const zoomed = zoomCol !== null;
+  const shownDots = zoomed ? zoomDots : dots;
+  const xDomain: [number, number] = zoomed ? [-0.5, Math.max(1, zoomDots.length) - 0.5] : [-0.5, columns.length - 0.5];
+  const openZoom = (col: string) => {
+    setHover(null);
+    setZoomCol(col);
+  };
+  const closeZoom = () => {
+    setHover(null);
+    setZoomCol(null);
+  };
+
   const counts = columns.map((c) => all.filter((i) => i.status === c).length);
   const blockedCount = wipAging.issues.filter((i) => i.blocked).length;
   const over85 = wipAging.issues.filter((i) => i.agingDays > p85).length;
@@ -164,6 +197,27 @@ export default function WipAgingChart({
           {badge}
         </span>
       </div>
+
+      {/* Zoom da coluna: barra com o nome, a quantidade e a volta ao gráfico */}
+      {zoomed && (
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: "var(--ds-color-content-title)" }}>
+            <svg width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth={1.4} aria-hidden="true">
+              <circle cx="5" cy="5" r="3.6" />
+              <line x1="7.7" y1="7.7" x2="10.6" y2="10.6" strokeLinecap="round" />
+            </svg>
+            {zoomCol} · {zoomDots.length === 1 ? "1 card" : `${zoomDots.length} cards`}
+          </p>
+          <button
+            type="button"
+            onClick={closeZoom}
+            className="rounded-full px-3 py-1 text-[11px] font-semibold"
+            style={{ background: "var(--ds-color-feedback-neutral-surface)", color: "var(--ds-color-content-title)" }}
+          >
+            ← Voltar ao gráfico
+          </button>
+        </div>
+      )}
 
       {wipAging.totalWip === 0 && waiting.length === 0 ? (
         <p className="py-10 text-center text-[11px] t-muted">{emptyText}</p>
@@ -184,8 +238,8 @@ export default function WipAgingChart({
               <XAxis
                 type="number"
                 dataKey="x"
-                domain={[-0.5, columns.length - 0.5]}
-                ticks={columns.map((_, i) => i)}
+                domain={xDomain}
+                ticks={zoomed ? [] : columns.map((_, i) => i)}
                 interval={0}
                 axisLine={false}
                 tickLine={false}
@@ -195,15 +249,32 @@ export default function WipAgingChart({
                   // Quebra em duas linhas quando o nome é longo, para não encostar na coluna vizinha
                   const sp = name.indexOf(" ", Math.floor(name.length / 2) - 3);
                   const lines = name.length > 9 && sp > 0 ? [name.slice(0, sp), name.slice(sp + 1)] : [name];
+                  const wipY = (p.y ?? 0) + 12 + lines.length * 12 + 1;
+                  const wipLabel = `WIP: ${counts[i]}`;
+                  // Lupa logo depois do "WIP: N" (largura aproximada do texto em 10px)
+                  const lx = (p.x ?? 0) + wipLabel.length * 2.9 + 8;
                   return (
-                    <g key={`ct-${i}`}>
+                    // Coluna com cards: clique no nome (ou na lupa) abre o zoom da coluna
+                    <g
+                      key={`ct-${i}`}
+                      style={{ cursor: counts[i] > 0 ? "pointer" : "default" }}
+                      onClick={() => counts[i] > 0 && openZoom(name)}
+                    >
+                      <title>{counts[i] > 0 ? `Ampliar ${name}` : name}</title>
                       {lines.map((ln, li) => (
                         <text key={li} x={p.x} y={(p.y ?? 0) + 12 + li * 12} textAnchor="middle" fill={t.body} fontSize={10} fontWeight={600}>{ln}</text>
                       ))}
-                      <text x={p.x} y={(p.y ?? 0) + 12 + lines.length * 12 + 1} textAnchor="middle" fill={t.muted} fontSize={10}>WIP: {counts[i]}</text>
+                      <text x={(p.x ?? 0) - (counts[i] > 0 ? 6 : 0)} y={wipY} textAnchor="middle" fill={t.muted} fontSize={10}>{wipLabel}</text>
+                      {counts[i] > 0 && (
+                        <g transform={`translate(${lx - 6}, ${wipY - 8})`} stroke={t.body} strokeWidth={1.4} fill="none" aria-hidden="true">
+                          <circle cx={4} cy={4} r={3.2} />
+                          <line x1={6.4} y1={6.4} x2={9} y2={9} strokeLinecap="round" />
+                        </g>
+                      )}
                     </g>
                   );
-                }}                height={58}
+                }}
+                height={zoomed ? 8 : 58}
               />
               <YAxis
                 type="number"
@@ -219,10 +290,11 @@ export default function WipAgingChart({
                 label={{ value: `Dias ${agePlace}`, angle: -90, position: "insideLeft", fill: t.muted, fontSize: 9, dx: 4 }}
               />
               <CartesianGrid stroke="none" />
-              <ReferenceArea x1={-0.5} x2={columns.length - 0.5} y1={0} y2={yMax} fill="url(#wip-heat)" fillOpacity={1} stroke="none" ifOverflow="hidden" />
-              {columns.slice(0, -1).map((_, i) => (
-                <ReferenceLine key={`sep-${i}`} x={i + 0.5} stroke={t.surface} strokeWidth={2} strokeOpacity={0.9} />
-              ))}
+              <ReferenceArea x1={xDomain[0]} x2={xDomain[1]} y1={0} y2={yMax} fill="url(#wip-heat)" fillOpacity={1} stroke="none" ifOverflow="hidden" />
+              {!zoomed &&
+                columns.slice(0, -1).map((_, i) => (
+                  <ReferenceLine key={`sep-${i}`} x={i + 0.5} stroke={t.surface} strokeWidth={2} strokeOpacity={0.9} />
+                ))}
               {[
                 { v: p50, l: "P50" },
                 { v: p85, l: "P85" },
@@ -243,7 +315,7 @@ export default function WipAgingChart({
                 Halos e anel vermelho não capturam o mouse (pointerEvents="none"); só a área do próprio card responde.
               */}
               <Scatter
-                data={dots}
+                data={shownDots}
                 isAnimationActive={false}
                 shape={(p: unknown) => {
                   const { cx, cy, payload } = p as { cx: number; cy: number; payload: Dot };
@@ -320,7 +392,35 @@ export default function WipAgingChart({
         </div>
       )}
 
-      {oldest && (
+      {/* Zoom: lista dos cards da coluna (mesma ordem do gráfico), para escolher o card com precisão */}
+      {zoomed && (
+        <ul className="mt-3 max-h-60 overflow-y-auto rounded-lg text-[12px]" style={{ border: "1px solid var(--ds-color-container-divider-card)" }}>
+          {zoomDots.map((d) => (
+            <li
+              key={d.key}
+              className="flex items-center gap-3 px-3 py-1.5 first:border-t-0"
+              style={{ borderTop: "1px solid var(--ds-color-container-divider-card)", color: "var(--ds-color-content-title)" }}
+            >
+              <a
+                href={`https://montebravo.atlassian.net/browse/${d.key}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 font-semibold underline-offset-2 hover:underline"
+                style={{ color: "var(--ds-color-content-primary)" }}
+              >
+                {d.key}
+              </a>
+              <span className="min-w-0 flex-1 truncate" title={d.summary}>{d.summary}</span>
+              {d.blocked && <span className="ds-badge ds-badge-negative shrink-0">bloqueado</span>}
+              <span className="shrink-0 tabular-nums t-muted">
+                {d.waiting ? `0d ${agePlace} · ${d.daysInStatus ?? 0}d em ${d.status}` : `${d.days}d ${agePlace}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!zoomed && oldest && (
         <p className="mt-2 text-[11px] t-muted leading-relaxed">
           {over85 === 0
             ? `Nenhum card passou do P85 (${p85}d).`
@@ -329,7 +429,11 @@ export default function WipAgingChart({
         </p>
       )}
 
-      {blockedCount > 0 && (
+      {!zoomed && counts.some((c) => c > 0) && (
+        <p className="mt-1 text-[10px] t-muted">Clique no nome de uma coluna (ou na lupa) para ampliar e escolher o card com precisão.</p>
+      )}
+
+      {!zoomed && blockedCount > 0 && (
         <p className="mt-1 flex items-center gap-1.5 text-[11px] font-medium" style={{ color: "var(--ds-color-content-negative)" }}>
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
             <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="2" />
