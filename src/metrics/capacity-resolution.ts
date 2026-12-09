@@ -12,6 +12,8 @@
  *    d. senão → teamSize da squad × horas padrão × dias (igual a hoje).
  * Nos casos 3a e 3c a configuração é materializada (gravada automaticamente), para congelar o histórico quando
  * a sprint for concluída.
+ * Atuação somando as squads (cross-squad-allocation.ts): nos casos 3a e 3c o % de cada integrante é limitado ao
+ * disponível dele (100% − o que ele tem nas outras squads no mesmo período). No caso 1 (já gravada), nada muda.
  */
 
 import {
@@ -22,6 +24,7 @@ import {
   type CapacityTotals,
   type SprintMemberCapacity,
 } from "./capacity";
+import { capToAvailable } from "./cross-squad-allocation";
 
 /** Configuração por integrante gravada para uma sprint. */
 export interface SprintCapacityConfig {
@@ -58,6 +61,8 @@ export interface CapacityDecisionInput {
   defaultHoursPerDay: number;
   /** teamSize do cadastro da squad (fallback) */
   squadTeamSize: number;
+  /** Disponível de cada integrante (100% − outras squads no mesmo período). Ausente = sem limite. */
+  available?: Map<string, number>;
 }
 
 export interface CapacityDecision extends CapacityTotals {
@@ -71,6 +76,8 @@ export interface CapacityDecision extends CapacityTotals {
   legacy?: { teamSize: number; hoursPerDay: number };
   /** Configuração a gravar automaticamente (materialização), quando houver */
   materialize?: SprintCapacityConfig;
+  /** Integrantes cujo % herdado (ou padrão) foi reduzido ao disponível */
+  cappedMemberIds?: string[];
 }
 
 /** Sem datas e sem ajuste: mesmo padrão da tela atual (10 dias). */
@@ -114,7 +121,10 @@ export function decideSprintCapacity(input: CapacityDecisionInput): CapacityDeci
 
   // 3a. Herança da sprint anterior
   if (input.previous) {
-    const members = inheritSprintCapacity(input.previous.config.members, input.activeMemberIds, input.defaultHoursPerDay);
+    const { members, cappedIds } = capToAvailable(
+      inheritSprintCapacity(input.previous.config.members, input.activeMemberIds, input.defaultHoursPerDay),
+      input.available ?? new Map()
+    );
     const materialize: SprintCapacityConfig = {
       version: 2,
       source: "herdada",
@@ -131,6 +141,7 @@ export function decideSprintCapacity(input: CapacityDecisionInput): CapacityDeci
       businessDaysManual: manual,
       members,
       materialize,
+      ...(cappedIds.length > 0 ? { cappedMemberIds: cappedIds } : {}),
     };
   }
 
@@ -139,10 +150,17 @@ export function decideSprintCapacity(input: CapacityDecisionInput): CapacityDeci
 
   // 3c. Integrantes a 100%
   if (input.activeMemberIds.length > 0) {
-    const members = inheritSprintCapacity(null, input.activeMemberIds, input.defaultHoursPerDay);
+    const { members, cappedIds } = capToAvailable(inheritSprintCapacity(null, input.activeMemberIds, input.defaultHoursPerDay), input.available ?? new Map());
     const materialize: SprintCapacityConfig = { version: 2, source: "padrao", members };
     const { days, manual } = daysOf(undefined);
-    return { ...computeCapacity(members, days), source: "padrao", businessDaysManual: manual, members, materialize };
+    return {
+      ...computeCapacity(members, days),
+      source: "padrao",
+      businessDaysManual: manual,
+      members,
+      materialize,
+      ...(cappedIds.length > 0 ? { cappedMemberIds: cappedIds } : {}),
+    };
   }
 
   // 3d. Sem integrantes: teamSize da squad × horas padrão
