@@ -138,11 +138,14 @@ export default function WipAgingChart({
   // Espalha as bolinhas dentro da coluna (centro, +1, -1, +2, -2...) quando as idades se aproximam.
   // Com zoom, o espaçamento acompanha a área ampliada: cabem mais posições e os cards empilhados se separam.
   const dots = useMemo(() => {
+    const isZoom = view !== null;
     const zx = (v.x1 - v.x0) / (full.x1 - full.x0);
     const zy = (v.y1 - v.y0) / (full.y1 - full.y0);
     const step = STEP_X * zx;
     const dotDays = (DOT_PX / PLOT_H) * yMax * zy;
-    const maxK = Math.min(400, Math.floor(0.8 / step));
+    // Sem zoom: exatamente o espalhamento original (8 posições, até ±0,4 da coluna). Com zoom: mais posições.
+    const maxK = isZoom ? Math.min(400, Math.floor(0.8 / step)) : 7;
+    const limit = isZoom ? 0.42 : 0.4;
     const out: Dot[] = [];
     columns.forEach((col, ci) => {
       const placed: { x: number; y: number }[] = [];
@@ -155,12 +158,12 @@ export default function WipAgingChart({
         for (let k = 0; k <= maxK; k++) {
           const off = k === 0 ? 0 : (k % 2 === 1 ? 1 : -1) * Math.ceil(k / 2) * step;
           const cand = ci + off;
-          if (Math.abs(off) > 0.42) break;
+          if (isZoom && Math.abs(off) > limit) break;
           const clash = placed.some((p) => Math.abs(p.y - c.plotY) < dotDays && Math.abs(p.x - cand) < step * 0.9);
           x = cand;
           if (!clash) break;
         }
-        x = Math.min(Math.max(x, ci - 0.42), ci + 0.42);
+        x = Math.min(Math.max(x, ci - limit), ci + limit);
         placed.push({ x, y: c.plotY });
         out.push({
           x,
@@ -181,7 +184,7 @@ export default function WipAgingChart({
     return out;
     // v e full mudam só com zoom e colunas (valores primitivos abaixo)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all, columns, yMax, v.x0, v.x1, v.y0, v.y1]);
+  }, [all, columns, yMax, view, v.x0, v.x1, v.y0, v.y1]);
 
   const counts = columns.map((c) => all.filter((i) => i.status === c).length);
   const blockedCount = wipAging.issues.filter((i) => i.blocked).length;
@@ -299,7 +302,8 @@ export default function WipAgingChart({
                 type="number"
                 dataKey="x"
                 domain={[v.x0, v.x1]}
-                allowDataOverflow
+                // Recorte nos limites do eixo só com zoom: sem zoom, as bolinhas da base (0 dias) aparecem inteiras
+                allowDataOverflow={zoomed}
                 ticks={xTicks}
                 interval={0}
                 axisLine={false}
@@ -325,7 +329,7 @@ export default function WipAgingChart({
                 type="number"
                 dataKey="y"
                 domain={[v.y0, v.y1]}
-                allowDataOverflow
+                allowDataOverflow={zoomed}
                 ticks={yTicks}
                 tickFormatter={fmtTick}
                 tick={{ fill: t.muted, fontSize: 10 }}
