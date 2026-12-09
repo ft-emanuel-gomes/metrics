@@ -25,8 +25,8 @@ describe("WIP Aging a partir de Em Progresso", () => {
     expect(res.totalWip).toBe(1);
     expect(res.issues.map((i) => i.key)).toEqual(["LC-2"]);
     expect(res.issues[0].agingDays).toBe(5); // pulou Em Progresso: conta do primeiro status depois dele
-    // To Do continua visível: 20 dias parado em To Do, sem entrar no total, nos buckets nem no P85
-    expect(res.waiting).toEqual([expect.objectContaining({ key: "LC-1", agingDays: 20, waiting: true })]);
+    // To Do continua visível: 0 dias no fluxo (base do gráfico), 20 dias parado em To Do só no tooltip
+    expect(res.waiting).toEqual([expect.objectContaining({ key: "LC-1", agingDays: 0, daysInCurrentStatus: 20, waiting: true })]);
     expect(res.buckets.reduce((s, b) => s + b.count, 0)).toBe(1);
   });
 
@@ -41,7 +41,7 @@ describe("WIP Aging a partir de Em Progresso", () => {
       { isWaiting: isBacklogStatus }
     );
     expect(res.issues.map((i) => [i.key, i.agingDays])).toEqual([["RF-2", 9]]);
-    expect(res.waiting?.map((i) => [i.key, i.agingDays])).toEqual([["RF-1", 100]]);
+    expect(res.waiting?.map((i) => [i.key, i.agingDays, i.daysInCurrentStatus])).toEqual([["RF-1", 0, 100]]);
   });
 
   it("voltar para To Do zera; recomeça na próxima entrada em Em Progresso", () => {

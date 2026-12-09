@@ -42,9 +42,9 @@ interface Dot {
   blocked: boolean;
   /** Dias corridos com o impedimento ativo (quando o histórico do Jira informa) */
   blockedDays?: number;
-  /** Idade real (y pode estar limitado ao topo do eixo nos cards de espera) */
+  /** Dias no fluxo (0 nos cards de espera) */
   days: number;
-  /** Status de espera (To Do / Backlog): bolinha vazada, não conta tempo de fluxo */
+  /** Status de espera (To Do / Backlog): mesma bolinha, na base do gráfico (não conta dias no fluxo) */
   waiting: boolean;
 }
 
@@ -105,7 +105,7 @@ export default function WipAgingChart({
     const base = columnsProp ?? FLOW_COLUMNS;
     const extra = Array.from(present).filter((s) => !base.includes(s));
     const columns = [...base, ...extra];
-    // Eixo pela idade dos cards do FLUXO: card de espera muito antigo (ex.: Backlog de meses) fica no topo do eixo
+    // Cards de espera têm 0 dias no fluxo (agingDays = 0): ficam na base do gráfico
     const maxAge = Math.max(0, ...wipAging.issues.map((i) => i.agingDays));
     const yMax = Math.max(10, Math.ceil((Math.max(maxAge, p95) * 1.08) / 5) * 5);
     const dotDays = (DOT_PX / PLOT_H) * yMax;
@@ -149,7 +149,6 @@ export default function WipAgingChart({
   }, [all, wipAging.issues, p95, columnsProp]);
 
   const counts = columns.map((c) => all.filter((i) => i.status === c).length);
-  const waitingOldest = waiting[0] ?? null;
   const blockedCount = wipAging.issues.filter((i) => i.blocked).length;
   const over85 = wipAging.issues.filter((i) => i.agingDays > p85).length;
   const oldest = wipAging.issues.reduce<(typeof wipAging.issues)[number] | null>((m, i) => (!m || i.agingDays > m.agingDays ? i : m), null);
@@ -159,7 +158,7 @@ export default function WipAgingChart({
     <div className={embedded ? "relative flex flex-1 flex-col justify-center" : "theme-section relative flex flex-col"}>
       <div className="mb-3 flex items-start justify-between gap-3">
         <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">
-          {title} ({waiting.length > 0 ? `${wipAging.totalWip} no fluxo · ${waiting.length} em espera` : `${wipAging.totalWip} total`})
+          {title} ({wipAging.totalWip + waiting.length} total)
         </h3>
         <span className="shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold" style={{ background: "var(--ds-color-feedback-primary-surface)", color: "var(--ds-color-feedback-primary-label)" }}>
           {badge}
@@ -251,21 +250,8 @@ export default function WipAgingChart({
                   const active = hover?.dot.key === payload.key;
                   return (
                     <g key={payload.key}>
-                      {/* Espera (To Do / Backlog): sem halo, bolinha vazada e tracejada (não conta tempo de fluxo) */}
-                      {!payload.waiting && (
-                        <circle cx={cx} cy={cy} r={active ? 16 : 12} fill={t.mode === "light" ? t.series[0] : "#ffffff"} fillOpacity={active ? 0.3 : 0.2} pointerEvents="none" style={{ transition: "all .15s" }} />
-                      )}
-                      <circle
-                        cx={cx}
-                        cy={cy}
-                        r={active ? 7.5 : 6}
-                        fill={payload.waiting ? "none" : t.surface}
-                        stroke={payload.waiting ? t.muted : t.title}
-                        strokeWidth={payload.waiting ? 2 : 2.5}
-                        strokeDasharray={payload.waiting ? "3 2" : undefined}
-                        pointerEvents="none"
-                        style={{ transition: "all .15s" }}
-                      />
+                      <circle cx={cx} cy={cy} r={active ? 16 : 12} fill={t.mode === "light" ? t.series[0] : "#ffffff"} fillOpacity={active ? 0.3 : 0.2} pointerEvents="none" style={{ transition: "all .15s" }} />
+                      <circle cx={cx} cy={cy} r={active ? 7.5 : 6} fill={t.surface} stroke={t.title} strokeWidth={2.5} pointerEvents="none" style={{ transition: "all .15s" }} />
                       {/* Bloqueado (impedimento no Jira): círculo vermelho em volta da bolinha */}
                       {payload.blocked && (
                         <circle cx={cx} cy={cy} r={active ? 12 : 10.5} fill="none" stroke={t.negative} strokeWidth={2.5} pointerEvents="none" style={{ transition: "all .15s" }} />
@@ -319,7 +305,8 @@ export default function WipAgingChart({
                 <div style={{ color: t.body, margin: "2px 0 4px" }}>{d.summary}</div>
                 {d.waiting ? (
                   <div>
-                    <strong>{d.days}</strong> dias em {d.status} <span style={{ color: t.muted }}>(espera, não conta no fluxo)</span>
+                    <strong>0</strong> dias {agePlace}
+                    <span style={{ color: t.muted }}> · {d.daysInStatus ?? 0}d em {d.status} (não conta no fluxo)</span>
                   </div>
                 ) : (
                   <div><strong>{d.days}</strong> dias {agePlace}{d.daysInStatus !== undefined && <span style={{ color: t.muted }}> · {d.daysInStatus}d em {d.status}</span>}</div>
@@ -341,14 +328,7 @@ export default function WipAgingChart({
           Mais antigo: {oldest.key}, {oldest.agingDays}d {agePlace} (em {oldest.status}).
         </p>
       )}
-      {waitingOldest && (
-        <p className="mt-1 flex items-center gap-1.5 text-[11px] t-muted">
-          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-            <circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="3 2" />
-          </svg>
-          {waiting.length === 1 ? "1 card em espera" : `${waiting.length} cards em espera`} ({[...new Set(waiting.map((w) => w.status))].join(", ")}), fora da contagem de fluxo. Mais antigo: {waitingOldest.key}, {waitingOldest.agingDays}d em {waitingOldest.status}.
-        </p>
-      )}
+
       {blockedCount > 0 && (
         <p className="mt-1 flex items-center gap-1.5 text-[11px] font-medium" style={{ color: "var(--ds-color-content-negative)" }}>
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">

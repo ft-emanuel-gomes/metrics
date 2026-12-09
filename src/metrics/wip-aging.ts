@@ -88,7 +88,7 @@ export interface WipIssueAging {
   blocked: boolean;
   /** Dias corridos com o impedimento ativo (desde a última vez que a bandeira foi colocada). Só quando bloqueado e com histórico. */
   blockedDays?: number;
-  /** Status de espera (To Do / Backlog): não conta tempo de fluxo; agingDays = dias parado no status */
+  /** Status de espera (To Do / Backlog): agingDays = 0 (não conta tempo de fluxo); dias parado em daysInCurrentStatus */
   waiting?: boolean;
 }
 
@@ -103,7 +103,7 @@ export interface WipAgingResult {
   issues: WipIssueAging[];
   /**
    * Cards em status de ESPERA (To Do no WIP Aging; Backlog no WIP Upstream), regra de 09/12/2026: aparecem no gráfico
-   * para dar visibilidade do gargalo, mas o tempo deles NÃO é tempo de fluxo. agingDays = dias parado no status.
+   * como os demais, para dar visibilidade do gargalo, mas com 0 dias no fluxo (ficam na base do gráfico).
    */
   waiting?: WipIssueAging[];
 }
@@ -203,7 +203,7 @@ export function calculateWipAging(
   // mas o tempo nele NÃO é tempo de fluxo. Fica fora de totalWip, buckets, P85 e KPI (lista à parte: waiting).
   const isWaiting = opts.isWaiting ?? (startOf === findFlowStart ? isTodoStatus : () => false);
   const waiting = issues.filter((i) => isWaiting(i.status)).map((i) => waitingAging(i, referenceDate));
-  waiting.sort((a, b) => b.agingDays - a.agingDays);
+  waiting.sort((a, b) => b.daysInCurrentStatus - a.daysInCurrentStatus);
   issues = issues.filter((i) => !isWaiting(i.status));
   if (issues.length === 0) {
     return {
@@ -273,8 +273,9 @@ export function calculateWipAging(
 }
 
 /**
- * Card em status de ESPERA (To Do / Backlog): idade = dias corridos parado no status atual (desde a última entrada
- * nele; sem histórico, desde a criação). É só visibilidade de gargalo: não é tempo de fluxo.
+ * Card em status de ESPERA (To Do / Backlog): 0 dias no fluxo (fica na base do gráfico, com a mesma bolinha dos
+ * demais status). Os dias parado no status (desde a última entrada nele; sem histórico, desde a criação) ficam em
+ * daysInCurrentStatus, só para o tooltip.
  */
 function waitingAging(
   issue: { key: string; summary: string; status: string; created?: string; flagged?: boolean; flaggedSince?: string; transitions: StatusTransition[] },
@@ -293,7 +294,8 @@ function waitingAging(
     key: issue.key,
     summary: issue.summary,
     status: issue.status,
-    agingDays: days,
+    // Espera não acumula dias no fluxo: a bolinha fica na base do gráfico; o tempo parado vai em daysInCurrentStatus
+    agingDays: 0,
     flowStartDate: "",
     daysInCurrentStatus: days,
     lastTransitionDate: lastTransition?.timestamp || "",
