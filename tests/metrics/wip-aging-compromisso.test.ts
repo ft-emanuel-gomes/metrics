@@ -30,6 +30,29 @@ describe("WIP Aging a partir de Em Progresso", () => {
     expect(res.buckets.reduce((s, b) => s + b.count, 0)).toBe(1);
   });
 
+  it("To Do há mais de 5 dias = atenção (círculo amarelo); 5 dias ou menos, não", () => {
+    const res = calculateWipAging(
+      [
+        { key: "LC-1", summary: "a", status: "To Do", created: "2026-11-01T12:00:00Z", transitions: [tr("Backlog", "To Do", "2026-12-04T12:00:00Z")] }, // 6d
+        { key: "LC-2", summary: "b", status: "To Do", created: "2026-11-01T12:00:00Z", transitions: [tr("Backlog", "To Do", "2026-12-05T12:00:00Z")] }, // 5d
+      ],
+      REF
+    );
+    const byKey = new Map((res.waiting ?? []).map((w) => [w.key, w]));
+    expect(byKey.get("LC-1")!.attention).toBe(true);
+    expect(byKey.get("LC-2")!.attention).toBeUndefined();
+  });
+
+  it("Backlog parado há muito tempo não ganha atenção (regra só do To Do)", () => {
+    const res = calculateWipAging(
+      [{ key: "RF-9", summary: "x", status: "Backlog", created: "2026-09-01T12:00:00Z", transitions: [] }],
+      REF,
+      findUpstreamStart,
+      { isWaiting: isBacklogStatus }
+    );
+    expect(res.waiting?.[0].attention).toBeUndefined();
+  });
+
   it("WIP Upstream: Backlog aparece como espera, Business Definition em diante conta", () => {
     const res = calculateWipAging(
       [

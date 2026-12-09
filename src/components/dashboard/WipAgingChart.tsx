@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
 import { CartesianGrid, ComposedChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Scatter, XAxis, YAxis } from "recharts";
-import type { WipAgingResult } from "@/metrics/wip-aging";
+import { TODO_ATTENTION_DAYS, type WipAgingResult } from "@/metrics/wip-aging";
 import { useChartTheme } from "@/lib/use-chart-theme";
 
 interface WipAgingChartProps {
@@ -51,6 +51,8 @@ interface Dot {
   days: number;
   /** Status de espera (To Do / Backlog): mesma bolinha, na base do gráfico (não conta dias no fluxo) */
   waiting: boolean;
+  /** Em To Do há mais de 5 dias: círculo amarelo de atenção */
+  attention: boolean;
 }
 
 /** Área ampliada (coordenadas do gráfico: colunas no X, dias no Y) */
@@ -183,18 +185,21 @@ export default function WipAgingChart({
           blocked: c.blocked === true,
           blockedDays: c.blockedDays,
           waiting: c.waiting === true,
+          attention: c.attention === true,
         });
       }
     });
-    // Bloqueados por último: o círculo vermelho fica por cima dos halos vizinhos
-    out.sort((a, b) => Number(a.blocked) - Number(b.blocked));
+    // Atenção e bloqueados por último: os círculos amarelo e vermelho ficam por cima dos halos vizinhos
+    out.sort((a, b) => Number(a.blocked) * 2 + Number(a.attention) - (Number(b.blocked) * 2 + Number(b.attention)));
     return out;
     // v e full mudam só com zoom e colunas (valores primitivos abaixo)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, columns, yMax, view, plotW, plotH, domX[0], domX[1], domY[0], domY[1]]);
 
   const counts = columns.map((c) => all.filter((i) => i.status === c).length);
-  const blockedCount = wipAging.issues.filter((i) => i.blocked).length;
+  // Bloqueados de todo o gráfico (inclusive em To Do / Backlog)
+  const blockedCount = all.filter((i) => i.blocked).length;
+  const attentionCount = waiting.filter((i) => i.attention).length;
   const over85 = wipAging.issues.filter((i) => i.agingDays > p85).length;
   const oldest = wipAging.issues.reduce<(typeof wipAging.issues)[number] | null>((m, i) => (!m || i.agingDays > m.agingDays ? i : m), null);
   const pos = (val: number) => `${(1 - val / yMax) * 100}%`;
@@ -386,6 +391,19 @@ export default function WipAgingChart({
                       {payload.blocked && (
                         <circle cx={cx} cy={cy} r={active ? 12 : 10.5} fill="none" stroke={t.negative} strokeWidth={2.5} pointerEvents="none" style={{ transition: "all .15s" }} />
                       )}
+                      {/* Atenção (To Do há mais de 5 dias): círculo amarelo; com bloqueio, fica por fora do vermelho */}
+                      {payload.attention && (
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={payload.blocked ? (active ? 15 : 13.5) : active ? 12 : 10.5}
+                          fill="none"
+                          stroke={t.alert}
+                          strokeWidth={2.5}
+                          pointerEvents="none"
+                          style={{ transition: "all .15s" }}
+                        />
+                      )}
                       {/* Área sensível: só a bolinha (raio 9px), transparente, por cima do desenho */}
                       <circle
                         cx={cx}
@@ -462,6 +480,11 @@ export default function WipAgingChart({
                   <div><strong>{d.days}</strong> dias {agePlace}{d.daysInStatus !== undefined && <span style={{ color: t.muted }}> · {d.daysInStatus}d em {d.status}</span>}</div>
                 )}
                 {d.blocked && <div style={{ color: t.negative, fontWeight: 600, marginTop: 2 }}>Bloqueado{d.blockedDays !== undefined ? ` ${blockedLabel(d.blockedDays)}` : ""}: impedimento marcado no Jira</div>}
+                {d.attention && (
+                  <div style={{ color: t.alert, fontWeight: 600, marginTop: 2 }}>
+                    Atenção: {d.daysInStatus ?? 0} dias em {d.status} (mais de {TODO_ATTENTION_DAYS} dias)
+                  </div>
+                )}
                 <div style={{ color: t.muted, fontSize: 10, marginTop: 2 }}>Clique para abrir no Jira</div>
               </div>
             );
@@ -482,6 +505,15 @@ export default function WipAgingChart({
             ? `Nenhum card passou do P85 (${p85}d).`
             : `${over85} de ${wipAging.totalWip} cards já passaram do P85 do Cycle Time (${p85}d).`}{" "}
           Mais antigo: {oldest.key}, {oldest.agingDays}d {agePlace} (em {oldest.status}).
+        </p>
+      )}
+
+      {attentionCount > 0 && (
+        <p className="mt-1 flex items-center gap-1.5 text-[11px] font-medium" style={{ color: "var(--ds-color-content-alert)" }}>
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="2" />
+          </svg>
+          {attentionCount === 1 ? "1 card" : `${attentionCount} cards`} em To Do há mais de {TODO_ATTENTION_DAYS} dias, circulados em amarelo (atenção).
         </p>
       )}
 

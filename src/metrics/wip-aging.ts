@@ -9,6 +9,9 @@ import type { KpiItem } from "@/adapters/types";
  */
 export const WIP_AGING_LIMIT_DAYS = 10;
 
+/** Card em To Do há MAIS que isso (dias corridos) ganha o círculo amarelo de atenção (regra de 09/12/2026). */
+export const TODO_ATTENTION_DAYS = 5;
+
 /** Rótulo único do KPI de WIP Aging (usado como chave do tooltip no dashboard). */
 export const WIP_AGING_KPI_LABEL = "WIP Aging";
 
@@ -90,6 +93,8 @@ export interface WipIssueAging {
   blockedDays?: number;
   /** Status de espera (To Do / Backlog): agingDays = 0 (não conta tempo de fluxo); dias parado em daysInCurrentStatus */
   waiting?: boolean;
+  /** Atenção: em To Do há mais de TODO_ATTENTION_DAYS dias (círculo amarelo no gráfico) */
+  attention?: boolean;
 }
 
 /**
@@ -301,6 +306,8 @@ function waitingAging(
     lastTransitionDate: lastTransition?.timestamp || "",
     blocked: issue.flagged === true,
     waiting: true,
+    // Parado em To Do há mais de 5 dias: atenção (círculo amarelo, como o vermelho do bloqueado)
+    ...(isTodoStatus(issue.status) && days > TODO_ATTENTION_DAYS ? { attention: true } : {}),
     ...(issue.flagged === true && issue.flaggedSince
       ? { blockedDays: Math.max(0, calendarDaysBetween(new Date(issue.flaggedSince), referenceDate)) }
       : {}),
