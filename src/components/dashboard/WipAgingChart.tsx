@@ -134,15 +134,22 @@ export default function WipAgingChart({
 
   const full: View = { x0: -0.5, x1: columns.length - 0.5, y0: 0, y1: yMax };
   const v = view ?? full;
+  // Tamanho real da área útil (px): com zoom, o espaço entre bolinhas e a margem dos eixos são calculados em pixels
+  const plotW = Math.max(120, (plotRef.current?.clientWidth ?? 700) - PLOT_MARGIN.left - PLOT_MARGIN.right);
+  const plotH = Math.max(80, (plotRef.current?.clientHeight ?? CHART_H) - PLOT_MARGIN.top - PLOT_MARGIN.bottom);
+  // Com zoom: margem de uma bolinha em volta da área selecionada, para a bolinha da borda (ex.: 0 dias) não ser cortada
+  const padX = view ? ((DOT_PX + 4) / plotW) * (v.x1 - v.x0) : 0;
+  const padY = view ? ((DOT_PX + 4) / plotH) * (v.y1 - v.y0) : 0;
+  const domX: [number, number] = [v.x0 - padX, v.x1 + padX];
+  const domY: [number, number] = [v.y0 - padY, v.y1 + padY];
 
   // Espalha as bolinhas dentro da coluna (centro, +1, -1, +2, -2...) quando as idades se aproximam.
   // Com zoom, o espaçamento acompanha a área ampliada: cabem mais posições e os cards empilhados se separam.
   const dots = useMemo(() => {
     const isZoom = view !== null;
-    const zx = (v.x1 - v.x0) / (full.x1 - full.x0);
-    const zy = (v.y1 - v.y0) / (full.y1 - full.y0);
-    const step = STEP_X * zx;
-    const dotDays = (DOT_PX / PLOT_H) * yMax * zy;
+    // Sem zoom: medidas originais. Com zoom: uma bolinha (+ folga) em pixels, convertida para a área ampliada
+    const step = isZoom ? ((DOT_PX + 5) / plotW) * (domX[1] - domX[0]) : STEP_X;
+    const dotDays = isZoom ? ((DOT_PX + 3) / plotH) * (domY[1] - domY[0]) : (DOT_PX / PLOT_H) * yMax;
     // Sem zoom: exatamente o espalhamento original (8 posições, até ±0,4 da coluna). Com zoom: mais posições.
     const maxK = isZoom ? Math.min(400, Math.floor(0.8 / step)) : 7;
     const limit = isZoom ? 0.42 : 0.4;
@@ -184,7 +191,7 @@ export default function WipAgingChart({
     return out;
     // v e full mudam só com zoom e colunas (valores primitivos abaixo)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all, columns, yMax, view, v.x0, v.x1, v.y0, v.y1]);
+  }, [all, columns, yMax, view, plotW, plotH, domX[0], domX[1], domY[0], domY[1]]);
 
   const counts = columns.map((c) => all.filter((i) => i.status === c).length);
   const blockedCount = wipAging.issues.filter((i) => i.blocked).length;
@@ -202,7 +209,8 @@ export default function WipAgingChart({
     const ph = Math.max(1, h - PLOT_MARGIN.top - PLOT_MARGIN.bottom);
     const fx = Math.min(1, Math.max(0, (px - PLOT_MARGIN.left) / pw));
     const fy = Math.min(1, Math.max(0, (py - PLOT_MARGIN.top) / ph));
-    return { x: v.x0 + fx * (v.x1 - v.x0), y: v.y1 - fy * (v.y1 - v.y0) };
+    // Mesma escala do gráfico (domínio com a margem de zoom)
+    return { x: domX[0] + fx * (domX[1] - domX[0]), y: domY[1] - fy * (domY[1] - domY[0]) };
   };
   const localXY = (e: React.MouseEvent) => {
     const r = plotRef.current?.getBoundingClientRect();
@@ -301,7 +309,7 @@ export default function WipAgingChart({
               <XAxis
                 type="number"
                 dataKey="x"
-                domain={[v.x0, v.x1]}
+                domain={domX}
                 // Recorte nos limites do eixo só com zoom: sem zoom, as bolinhas da base (0 dias) aparecem inteiras
                 allowDataOverflow={zoomed}
                 ticks={xTicks}
@@ -328,7 +336,7 @@ export default function WipAgingChart({
               <YAxis
                 type="number"
                 dataKey="y"
-                domain={[v.y0, v.y1]}
+                domain={domY}
                 allowDataOverflow={zoomed}
                 ticks={yTicks}
                 tickFormatter={fmtTick}
