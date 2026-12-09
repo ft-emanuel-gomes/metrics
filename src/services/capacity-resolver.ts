@@ -19,6 +19,9 @@ import {
   type SprintCapacityConfig,
 } from "@/metrics/capacity-resolution";
 import { refreshSprintCapacity, validateAllocationPct, validateHoursPerDay, type SprintMemberCapacity } from "@/metrics/capacity";
+import { availablePct, capToAvailable, describeElsewhere, sprintsOverlap, type ElsewhereAllocation } from "@/metrics/cross-squad-allocation";
+import { listSquads } from "./squad-registry";
+import { getCacheManager } from "@/cache/cache-manager";
 
 export type { SprintCapacityConfig } from "@/metrics/capacity-resolution";
 
@@ -38,6 +41,14 @@ export interface ResolvedMember extends SprintMemberCapacity {
   inactiveInJira?: boolean;
   /** Desvinculado da squad (só aparece em configuração já gravada de sprint concluída) */
   removed?: boolean;
+  /** % herdado (ou padrão) reduzido ao disponível nas outras squads */
+  cappedToAvailable?: boolean;
+}
+
+/** Atuação da pessoa nas outras squads no mesmo período e quanto sobra para esta (sprint editável). */
+export interface MemberAvailability {
+  availablePct: number;
+  elsewhere: ElsewhereAllocation[];
 }
 
 export interface ResolvedCapacity extends Omit<CapacityDecision, "members" | "materialize"> {
@@ -49,6 +60,11 @@ export interface ResolvedCapacity extends Omit<CapacityDecision, "members" | "ma
   autoBusinessDays?: number;
   inheritedFromSprintName?: string;
   members: ResolvedMember[];
+  /**
+   * Sprint editável: por accountId, o que a pessoa tem nas OUTRAS squads no mesmo período e o disponível aqui.
+   * Quem não aparece tem 100% disponível.
+   */
+  availability?: Record<string, MemberAvailability>;
 }
 
 const SYSTEM_ACTOR = "sistema";
@@ -89,12 +105,75 @@ async function findPreviousConfig(
   return null;
 }
 
-function enrich(members: SprintMemberCapacity[], team: TeamMember[]): ResolvedMember[] {
+function enrich(members: SprintMemberCapacity[], team: TeamMember[], capped: string[] = []): ResolvedMember[] {
   const byId = new Map(team.map((m) => [m.accountId, m]));
   return members.map((m) => {
     const t = byId.get(m.accountId);
-    return { ...m, name: t?.name ?? "Integrante", avatarUrl: t?.avatarUrl, inactiveInJira: t?.inactiveInJira, removed: !!t?.removedAt || !t };
+    return {
+      ...m,
+      name: t?.name ?? "Integrante",
+      avatarUrl: t?.avatarUrl,
+      inactiveInJira: t?.inactiveInJira,
+      removed: !!t?.removedAt || !t,
+      ...(capped.includes(m.accountId) ? { cappedToAvailable: true } : {}),
+    };
   });
+}
+
+const ELSEWHERE_TTL_S = 60;
+
+/**
+ * Atuação de cada pessoa nas sprints das OUTRAS squads que acontecem no mesmo período da sprint (vigente e próxima
+ * de cada squad; regra em cross-squad-allocation.ts). Cache de 60s; `fresh` para a validação ao salvar.
+ */
+export async function loadElsewhereAllocations(
+  squad: SquadConfig,
+  sprint: CapacitySprintRef,
+  opts: { fresh?: boolean } = {}
+): Promise<Map<string, ElsewhereAllocation[]>> {
+  const cache = getCacheManager();
+  const key = `elsewhere:${squad.slug}:${sprint.id}`;
+  if (!opts.fresh) {
+    const hit = cache.get<[string, ElsewhereAllocation[]][]>(key);
+    if (hit) return new Map(hit);
+  }
+  const target = { state: sprint.state, startDate: sprint.startDate, endDate: sprint.endDate };
+  const others = (await listSquads()).filter((s) => s.slug !== squad.slug && s.methodology === "sprint");
+  const out = new Map<string, ElsewhereAllocation[]>();
+  await Promise.all(
+    others.map(async (other) => {
+      const open = await fetchOpenSprints(other.boardId).catch(() => ({ active: null, next: null }));
+      for (const s of [open.active, open.next]) {
+        if (!s || !sprintsOverlap(target, s)) continue;
+        // Valor em uso na outra squad (gravado ou herdado), sem gravar nada e sem cruzar de novo (evita recursão)
+        const r = await resolveSprintCapacity(
+          other,
+          { id: s.id, name: s.name, state: s.state, startDate: s.startDate, endDate: s.endDate },
+          { preview: true, crossSquad: false }
+        ).catch(() => null);
+        if (!r) continue;
+        for (const m of r.members) {
+          if (m.removed || m.allocationPct <= 0) continue;
+          const list = out.get(m.accountId) ?? [];
+          list.push({ squadSlug: other.slug, squadName: other.name, sprintName: s.name, allocationPct: m.allocationPct });
+          out.set(m.accountId, list);
+        }
+      }
+    })
+  );
+  cache.set(key, [...out], ELSEWHERE_TTL_S);
+  return out;
+}
+
+function toAvailability(elsewhere: Map<string, ElsewhereAllocation[]>): { available: Map<string, number>; record: Record<string, MemberAvailability> } {
+  const available = new Map<string, number>();
+  const record: Record<string, MemberAvailability> = {};
+  for (const [id, list] of elsewhere) {
+    const pct = availablePct(list);
+    available.set(id, pct);
+    record[id] = { availablePct: pct, elsewhere: list };
+  }
+  return { available, record };
 }
 
 /**
@@ -111,6 +190,8 @@ export async function resolveSprintCapacity(
      * horas vigentes na data de início dela), sem gravar nada.
      */
     preview?: boolean;
+    /** false = não consulta as outras squads (uso interno, para não cruzar em recursão) */
+    crossSquad?: boolean;
   } = {}
 ): Promise<ResolvedCapacity> {
   const [own, legacyAll, team, globalHours, editable] = await Promise.all([
@@ -128,6 +209,11 @@ export async function resolveSprintCapacity(
   const defaultHours = team.hoursPerDay ?? globalHours;
   const previous = !own && editable ? await findPreviousConfig(squad, sprint) : null;
   const autoBusinessDays = sprint.startDate && sprint.endDate ? businessDaysListBrt(sprint.startDate, sprint.endDate).length : undefined;
+  // Sprint editável: o que cada pessoa já tem nas outras squads no mesmo período (limite de 100% somando as squads)
+  const cross =
+    editable && opts.crossSquad !== false
+      ? toAvailability(await loadElsewhereAllocations(squad, sprint).catch(() => new Map<string, ElsewhereAllocation[]>()))
+      : null;
 
   let decision = decideSprintCapacity({
     sprintId: sprint.id,
@@ -139,6 +225,7 @@ export async function resolveSprintCapacity(
     activeMemberIds: activeMembers(team).map((m) => m.accountId),
     defaultHoursPerDay: defaultHours,
     squadTeamSize: squad.teamSize,
+    available: cross?.available,
   });
 
   if (decision.materialize && opts.materialize !== false) {
@@ -168,7 +255,7 @@ export async function resolveSprintCapacity(
       ? previous.name
       : (await fetchAllSprints(squad.boardId).catch(() => [])).find((s) => s.id === decision.inheritedFromSprintId)?.name;
 
-  const { members, materialize: _m, ...totals } = decision;
+  const { members, materialize: _m, cappedMemberIds, ...totals } = decision;
   void _m;
   return {
     ...totals,
@@ -177,7 +264,8 @@ export async function resolveSprintCapacity(
     hoursPerDayDefault: defaultHours,
     autoBusinessDays,
     inheritedFromSprintName: inheritedName,
-    members: enrich(members, team.members),
+    members: enrich(members, team.members, cappedMemberIds),
+    ...(cross ? { availability: cross.record } : {}),
   };
 }
 
@@ -233,6 +321,21 @@ export async function saveSprintCapacityAdjustment(
     if (!Number.isInteger(d) || d < 1 || d > 30) throw new CapacityValidationError("Dias úteis devem ser um número inteiro de 1 a 30.");
     businessDays = d;
   }
+  // Limite de 100% somando as squads (dado fresco, sem cache): o % não passa do disponível. Quem já estava acima
+  // (configuração antiga) pode manter ou reduzir o valor gravado, mas não aumentar.
+  const elsewhere = await loadElsewhereAllocations(squad, sprint, { fresh: true });
+  const saved = await getSprintCapacityConfig(squad.slug, sprint.id);
+  const savedPct = new Map((saved?.members ?? []).map((m) => [m.accountId, m.allocationPct]));
+  const nameOf = new Map(team.members.map((m) => [m.accountId, m.name]));
+  for (const m of members) {
+    const list = elsewhere.get(m.accountId) ?? [];
+    const max = availablePct(list);
+    if (m.allocationPct > max && m.allocationPct > (savedPct.get(m.accountId) ?? -1)) {
+      throw new CapacityValidationError(
+        `${nameOf.get(m.accountId) ?? "Integrante"}: disponível ${max}% nesta sprint (${describeElsewhere(list)}). A atuação somando as squads não pode passar de 100%.`
+      );
+    }
+  }
   const config: SprintCapacityConfig = { version: 2, source: "ajustada", members, ...(businessDays ? { businessDays } : {}) };
   await updateConfig<SprintCapacityConfig>(sprintKey(squad.slug, sprint.id), () => config, { actor });
   return resolveSprintCapacity(squad, sprint, { materialize: false });
@@ -258,12 +361,25 @@ async function refreshOpenSprint(squad: SquadConfig, editable: OpenSprint): Prom
   const [team, globalHours] = await Promise.all([getSquadTeam(squad.slug), getGlobalHoursAt(editable.startDate ?? null)]);
   const defaultHours = team.hoursPerDay ?? globalHours;
   const ids = activeMembers(team).map((m) => m.accountId);
+  const ref: CapacitySprintRef = { id: editable.id, name: editable.name, state: editable.state, startDate: editable.startDate, endDate: editable.endDate };
+  // Disponível de cada pessoa (100% − outras squads no mesmo período)
+  const { available } = toAvailability(await loadElsewhereAllocations(squad, ref, { fresh: true }).catch(() => new Map<string, ElsewhereAllocation[]>()));
 
   if (own.source === "ajustada") {
-    await updateConfig<SprintCapacityConfig>(key, (cur) => (cur ? { ...cur, members: refreshSprintCapacity(cur.members, ids, defaultHours) } : undefined), { actor: SYSTEM_ACTOR });
+    // Ajustada: mantém o % de quem continua; integrante NOVO entra com o disponível (não mais 100%)
+    await updateConfig<SprintCapacityConfig>(
+      key,
+      (cur) => {
+        if (!cur) return undefined;
+        const before = new Set(cur.members.map((m) => m.accountId));
+        const refreshed = refreshSprintCapacity(cur.members, ids, defaultHours);
+        const newOnly = new Map([...available].filter(([id]) => !before.has(id)));
+        return { ...cur, members: capToAvailable(refreshed, newOnly).members };
+      },
+      { actor: SYSTEM_ACTOR }
+    );
     return;
   }
-  const ref: CapacitySprintRef = { id: editable.id, name: editable.name, state: editable.state, startDate: editable.startDate, endDate: editable.endDate };
   const previous = await findPreviousConfig(squad, ref);
   const legacyAll = await loadCapacityConfig(squad.slug).catch(() => ({} as Record<string, LegacyCapacityEntry>));
   const decision = decideSprintCapacity({
@@ -275,6 +391,7 @@ async function refreshOpenSprint(squad: SquadConfig, editable: OpenSprint): Prom
     activeMemberIds: ids,
     defaultHoursPerDay: defaultHours,
     squadTeamSize: squad.teamSize,
+    available,
   });
   if (!decision.materialize) {
     // Sem integrantes nem herança (ex.: todos desvinculados): desfaz a materialização e volta à conta antiga

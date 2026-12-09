@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PersonAvatar from "@/components/ui/PersonAvatar";
 import { computeCapacity, type SprintMemberCapacity } from "@/metrics/capacity";
+import { describeElsewhere } from "@/metrics/cross-squad-allocation";
 import type { ResolvedCapacity } from "@/services/capacity-resolver";
 import type { TeamMember } from "@/services/squad-team";
 
@@ -22,6 +23,16 @@ interface Row {
   allocationPct: number;
   /** null = segue o padrão da squad */
   hoursOverride: number | null;
+  /** Máximo aceito: disponível (100% − outras squads); quem já tinha mais gravado pode manter o valor gravado */
+  maxPct: number;
+  /** Disponível pela soma das squads (sem o valor gravado) */
+  availablePct: number;
+  /** Onde a pessoa já está ("50% na Squad Banking") */
+  elsewhereText: string;
+  /** Soma das outras squads */
+  elsewherePct: number;
+  /** % herdado reduzido ao disponível */
+  capped: boolean;
 }
 
 const PCT_OPTIONS = Array.from({ length: 21 }, (_, i) => i * 5);
@@ -65,13 +76,23 @@ export default function SprintCapacityEditor({ squad, sprintId, onSaved, onCance
       setRows(
         members.map((m) => {
           const c = byId.get(m.accountId);
+          // Atuação nas outras squads no mesmo período (limite de 100% somando as squads)
+          const av = cap.availability?.[m.accountId];
+          const availablePct = av?.availablePct ?? 100;
+          const elsewherePct = (av?.elsewhere ?? []).reduce((s, e) => s + e.allocationPct, 0);
+          const allocationPct = c ? c.allocationPct : availablePct;
           return {
             accountId: m.accountId,
             name: m.name,
             avatarUrl: m.avatarUrl,
             inactiveInJira: m.inactiveInJira,
-            allocationPct: c ? c.allocationPct : 100,
+            allocationPct,
             hoursOverride: c && c.hoursOverride ? c.hoursPerDay : null,
+            maxPct: Math.max(availablePct, c ? c.allocationPct : 0),
+            availablePct,
+            elsewhereText: describeElsewhere(av?.elsewhere ?? []),
+            elsewherePct,
+            capped: !!c?.cappedToAvailable,
           };
         })
       );
@@ -181,7 +202,21 @@ export default function SprintCapacityEditor({ squad, sprintId, onSaved, onCance
             >
               <div className="flex min-w-0 basis-full items-center gap-2 px-3 py-1.5 @xl:basis-auto">
                 <PersonAvatar name={r.name} avatarUrl={r.avatarUrl} size={24} />
-                <span className="truncate" style={{ opacity: r.allocationPct === 0 ? 0.55 : 1 }}>{r.name}</span>
+                <div className="min-w-0">
+                  <span className="block truncate" style={{ opacity: r.allocationPct === 0 ? 0.55 : 1 }}>{r.name}</span>
+                  {/* Atuação nas outras squads no mesmo período: só o que sobra dos 100% fica disponível aqui */}
+                  {r.elsewhereText && (
+                    <span
+                      className="block text-[10px] leading-snug"
+                      style={{ color: r.allocationPct + r.elsewherePct > 100 ? "var(--ds-color-content-negative)" : "var(--ds-color-content-subdued)" }}
+                    >
+                      {r.allocationPct + r.elsewherePct > 100
+                        ? `Soma ${r.allocationPct + r.elsewherePct}% nas squads (acima de 100%): ${r.elsewhereText}`
+                        : `Disponível: ${r.availablePct}% · ${r.elsewhereText}`}
+                      {r.capped ? " · herança ajustada ao disponível" : ""}
+                    </span>
+                  )}
+                </div>
                 {r.inactiveInJira && <span className="ds-badge ds-badge-alert shrink-0">inativo no Jira</span>}
               </div>
               <div className="flex items-center gap-1 py-0.5 pl-[44px] pr-3 @xl:px-2 @xl:py-1.5">
@@ -192,11 +227,12 @@ export default function SprintCapacityEditor({ squad, sprintId, onSaved, onCance
                   onChange={(e) => update(r.accountId, { allocationPct: Number(e.target.value) })}
                   className="theme-input w-[104px] shrink-0 rounded-md !py-1 text-[12px]"
                 >
-                  {PCT_OPTIONS.map((p) => (
+                  {/* Só até o disponível (100% − outras squads); o valor gravado acima disso segue visível */}
+                  {PCT_OPTIONS.filter((p) => p <= r.maxPct || p === r.allocationPct).map((p) => (
                     <option key={p} value={p}>{p}%</option>
                   ))}
                 </select>
-                {[0, 50, 100].map((p) => (
+                {Array.from(new Set([0, 50, 100].map((p) => Math.min(p, r.maxPct)))).map((p) => (
                   <button
                     key={p}
                     type="button"
