@@ -61,6 +61,9 @@ export const CYCLE_TIME_START_STATUSES = new Set([
   "Em Desenvolvimento",
 ]);
 
+/** To Do / A Fazer / Pendente: fila antes do compromisso. Não conta no WIP Aging nem no Cycle Time (regra de 09/12/2026). */
+export const TODO_STATUSES = new Set(["To Do", "A Fazer", "Pendente"]);
+
 /**
  * Status ANTES do fluxo (backlog, refinamento, selecionado para desenvolvimento).
  * WIP Aging: se o card volta para um destes depois de ter entrado no fluxo, a contagem zera e recomeça
@@ -86,12 +89,30 @@ export function isPreFlowStatus(status: string): boolean {
   return PRE_FLOW_NORMALIZED.has(normStatus(status));
 }
 
+const TODO_NORMALIZED = new Set([...TODO_STATUSES].map(normStatus));
+const CANCELED_NORMALIZED = new Set(["cancelado", "rejeitado"]);
+
+/** To Do / A Fazer / Pendente, em qualquer grafia. */
+export function isTodoStatus(status: string): boolean {
+  return TODO_NORMALIZED.has(normStatus(status));
+}
+
 /**
- * WIP Upstream (Computador de Bordo): status de Backlog a Selecionado para Desenvolvimento, NA ORDEM do quadro.
- * São os status antes do fluxo, sem Lista de Pendências (regra geral: Lista de Pendências é desconsiderada).
+ * Ponto de compromisso (regra de 09/12/2026): Em Progresso ou QUALQUER status depois dele (Code Review, Test,
+ * Waiting for Delivery... e também Concluído, para o card que foi direto de To Do para Concluído).
+ * Não é compromisso: antes do fluxo (Backlog, Refinamento, Selecionado...), To Do e Cancelado/Rejeitado.
+ */
+export function isCommittedStatus(status: string): boolean {
+  return !isPreFlowStatus(status) && !isTodoStatus(status) && !CANCELED_NORMALIZED.has(normStatus(status));
+}
+
+/**
+ * WIP Upstream (Computador de Bordo): status de Business Definition a Selecionado para Desenvolvimento, NA ORDEM
+ * do quadro. Backlog e Lista de Pendências ficam fora.
  */
 export const UPSTREAM_STATUS_ORDER = [
-  "Backlog",
+  // Regra de 09/12/2026: o Upstream conta de Business Definition a Selecionado para Desenvolvimento
+  // (Backlog fica fora do WIP Upstream)
   "Business Definition",
   "Refinamento de Negócio",
   "Refinamento de Negócios",

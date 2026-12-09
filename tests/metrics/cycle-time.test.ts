@@ -2,15 +2,16 @@ import { describe, it, expect } from "vitest";
 import { calculateIssueCycleTime, calculateCycleTimeP85 } from "../../src/metrics/cycle-time";
 import type { StatusTransition } from "../../src/services/jira-changelog";
 
+// Regra de 09/12/2026: o Cycle Time conta do PONTO DE COMPROMISSO (Em Progresso ou depois) até a última conclusão.
+// Tempo em To Do não conta.
+
 describe("calculateIssueCycleTime", () => {
   it("retorna null quando não há transições", () => {
     expect(calculateIssueCycleTime("CT-1", [])).toBeNull();
   });
 
-  it("retorna null quando não há transição para status de início", () => {
-    const transitions: StatusTransition[] = [
-      { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "Cancelado" },
-    ];
+  it("retorna null quando não há transição para Concluído (cancelado)", () => {
+    const transitions: StatusTransition[] = [{ timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "Cancelado" }];
     expect(calculateIssueCycleTime("CT-1", transitions)).toBeNull();
   });
 
@@ -22,81 +23,48 @@ describe("calculateIssueCycleTime", () => {
     expect(calculateIssueCycleTime("CT-1", transitions)).toBeNull();
   });
 
-  it("calcula CT correto para fluxo simples (To Do → Concluído)", () => {
+  it("conta de Em Progresso até Concluído: o tempo em To Do fica de fora", () => {
     const transitions: StatusTransition[] = [
       { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "To Do" },
       { timestamp: "2026-06-03T10:00:00Z", fromStatus: "To Do", toStatus: "In Progress" },
       { timestamp: "2026-06-10T10:00:00Z", fromStatus: "In Progress", toStatus: "Concluído" },
     ];
     const result = calculateIssueCycleTime("CT-1", transitions);
-    expect(result).not.toBeNull();
-    expect(result!.days).toBe(9); // 1 Jun → 10 Jun = 9 dias corridos
+    expect(result!.startDate).toBe("2026-06-03T10:00:00Z");
+    expect(result!.days).toBe(7); // 3 Jun → 10 Jun (antes: 9, contando o To Do)
     expect(result!.key).toBe("CT-1");
   });
 
-  it("usa In Progress como ponto de partida quando não há To Do", () => {
-    // Caso real: Backlog → In Progress (sem passar por To Do)
+  it("Backlog → In Progress (sem To Do) começa em In Progress", () => {
     const transitions: StatusTransition[] = [
       { timestamp: "2026-04-09T09:53:12Z", fromStatus: "Backlog", toStatus: "In Progress" },
       { timestamp: "2026-04-28T09:33:25Z", fromStatus: "In Progress", toStatus: "Code Review" },
       { timestamp: "2026-06-24T08:57:40Z", fromStatus: "Waiting for Delivery", toStatus: "Concluído" },
     ];
-    const result = calculateIssueCycleTime("CT-170", transitions);
-    expect(result).not.toBeNull();
-    expect(result!.days).toBe(75); // 9 Abr → 24 Jun = 75 dias (calendarDaysBetween)
+    expect(calculateIssueCycleTime("CT-170", transitions)!.days).toBe(75);
   });
 
-  it("CT mínimo de 1 dia quando concluído em horas, no mesmo dia que entrou em To Do", () => {
+  it("mínimo de 1 dia quando concluído em horas", () => {
     const transitions: StatusTransition[] = [
       { timestamp: "2026-06-10T08:00:00Z", fromStatus: "Backlog", toStatus: "To Do" },
       { timestamp: "2026-06-10T16:00:00Z", fromStatus: "To Do", toStatus: "In Progress" },
       { timestamp: "2026-06-10T18:00:00Z", fromStatus: "In Progress", toStatus: "Concluído" },
     ];
-    const result = calculateIssueCycleTime("CT-99", transitions);
-    expect(result).not.toBeNull();
-    expect(result!.days).toBe(1);
+    expect(calculateIssueCycleTime("CT-99", transitions)!.days).toBe(1);
   });
 
-  it("usa ÚLTIMA transição para Concluído (caso de retrabalho)", () => {
+  it("usa a ÚLTIMA conclusão; reabrir para Em Progresso não zera o início", () => {
     const transitions: StatusTransition[] = [
       { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "To Do" },
       { timestamp: "2026-06-05T10:00:00Z", fromStatus: "To Do", toStatus: "In Progress" },
       { timestamp: "2026-06-08T10:00:00Z", fromStatus: "In Progress", toStatus: "Concluído" },
-      // Reaberto
       { timestamp: "2026-06-09T10:00:00Z", fromStatus: "Concluído", toStatus: "In Progress" },
-      // Concluído novamente
       { timestamp: "2026-06-15T10:00:00Z", fromStatus: "In Progress", toStatus: "Concluído" },
     ];
-    const result = calculateIssueCycleTime("CT-50", transitions);
-    expect(result).not.toBeNull();
-    expect(result!.days).toBe(14); // 1 Jun → 15 Jun = 14 dias (usa última conclusão)
+    expect(calculateIssueCycleTime("CT-50", transitions)!.days).toBe(10); // 5 Jun → 15 Jun
   });
 
-  it("volta para antes do fluxo ZERA: conta da próxima entrada em To Do (mesma regra do WIP Aging)", () => {
-    const transitions: StatusTransition[] = [
-      { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "To Do" },
-      // Volta pro backlog e depois To Do de novo
-      { timestamp: "2026-06-02T10:00:00Z", fromStatus: "To Do", toStatus: "Backlog" },
-      { timestamp: "2026-06-05T10:00:00Z", fromStatus: "Backlog", toStatus: "To Do" },
-      { timestamp: "2026-06-10T10:00:00Z", fromStatus: "To Do", toStatus: "Concluído" },
-    ];
-    const result = calculateIssueCycleTime("CT-60", transitions);
-    expect(result).not.toBeNull();
-    expect(result!.days).toBe(5); // 5 Jun → 10 Jun (a primeira entrada saiu do fluxo)
-  });
-
-  it("RF-1401: To Do 28/10 → Selected for Development 10/11 → To Do 11/11 conta de 11/11", () => {
-    const transitions: StatusTransition[] = [
-      { timestamp: "2026-10-28T13:00:00Z", fromStatus: "Selected for Development", toStatus: "To Do" },
-      { timestamp: "2026-11-10T13:00:00Z", fromStatus: "To Do", toStatus: "Selected for Development" },
-      { timestamp: "2026-11-11T13:00:00Z", fromStatus: "Selected for Development", toStatus: "To Do" },
-      { timestamp: "2026-11-12T13:00:00Z", fromStatus: "To Do", toStatus: "In Progress" },
-      { timestamp: "2026-11-24T13:00:00Z", fromStatus: "In Progress", toStatus: "Concluído" },
-    ];
-    expect(calculateIssueCycleTime("RF-1401", transitions)!.startDate).toBe("2026-11-11T13:00:00Z");
-  });
-
-  it("sem volta para antes do fluxo, vale a PRIMEIRA entrada em To Do (idas e vindas dentro do fluxo não zeram)", () => {
+  it("voltar para To Do ZERA: conta da próxima entrada em Em Progresso", () => {
     const transitions: StatusTransition[] = [
       { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Selected for Development", toStatus: "To Do" },
       { timestamp: "2026-06-02T10:00:00Z", fromStatus: "To Do", toStatus: "In Progress" },
@@ -104,92 +72,73 @@ describe("calculateIssueCycleTime", () => {
       { timestamp: "2026-06-04T10:00:00Z", fromStatus: "To Do", toStatus: "In Progress" },
       { timestamp: "2026-06-10T10:00:00Z", fromStatus: "In Progress", toStatus: "Concluído" },
     ];
-    expect(calculateIssueCycleTime("CT-61", transitions)!.days).toBe(9);
+    expect(calculateIssueCycleTime("CT-61", transitions)!.days).toBe(6); // 4 Jun → 10 Jun
   });
 
-  it("volta para antes do fluxo DEPOIS da conclusão não mexe no início daquela conclusão", () => {
+  it("voltar para antes do fluxo ZERA (RF-1401): conta da próxima entrada em Em Progresso", () => {
+    const transitions: StatusTransition[] = [
+      { timestamp: "2026-10-28T13:00:00Z", fromStatus: "Selected for Development", toStatus: "To Do" },
+      { timestamp: "2026-10-29T13:00:00Z", fromStatus: "To Do", toStatus: "In Progress" },
+      { timestamp: "2026-11-10T13:00:00Z", fromStatus: "In Progress", toStatus: "Selected for Development" },
+      { timestamp: "2026-11-11T13:00:00Z", fromStatus: "Selected for Development", toStatus: "To Do" },
+      { timestamp: "2026-11-12T13:00:00Z", fromStatus: "To Do", toStatus: "In Progress" },
+      { timestamp: "2026-11-24T13:00:00Z", fromStatus: "In Progress", toStatus: "Concluído" },
+    ];
+    expect(calculateIssueCycleTime("RF-1401", transitions)!.startDate).toBe("2026-11-12T13:00:00Z");
+  });
+
+  it("nunca passou por Em Progresso (To Do → Concluído): conta da conclusão, com o mínimo de 1 dia", () => {
     const transitions: StatusTransition[] = [
       { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "To Do" },
       { timestamp: "2026-06-10T10:00:00Z", fromStatus: "To Do", toStatus: "Concluído" },
     ];
-    expect(calculateIssueCycleTime("CT-62", transitions)!.days).toBe(9);
+    const r = calculateIssueCycleTime("CT-62", transitions);
+    expect(r!.startDate).toBe("2026-06-10T10:00:00Z");
+    expect(r!.days).toBe(1);
   });
 });
 
 describe("calculateCycleTimeP85", () => {
+  const issue = (key: string, start: string, end: string) => ({
+    key,
+    transitions: [
+      { timestamp: start, fromStatus: "To Do", toStatus: "In Progress" },
+      { timestamp: end, fromStatus: "In Progress", toStatus: "Concluído" },
+    ] as StatusTransition[],
+  });
+
   it("retorna null para lista vazia", () => {
     const result = calculateCycleTimeP85([]);
     expect(result.p85).toBeNull();
     expect(result.issueCount).toBe(0);
   });
 
-  it("calcula P85 com múltiplas issues", () => {
-    const issues = [
-      {
-        key: "CT-1",
-        transitions: [
-          { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "To Do" },
-          { timestamp: "2026-06-06T10:00:00Z", fromStatus: "To Do", toStatus: "Concluído" },
-        ] as StatusTransition[],
-      },
-      {
-        key: "CT-2",
-        transitions: [
-          { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "To Do" },
-          { timestamp: "2026-06-11T10:00:00Z", fromStatus: "To Do", toStatus: "Concluído" },
-        ] as StatusTransition[],
-      },
-      {
-        key: "CT-3",
-        transitions: [
-          { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "To Do" },
-          { timestamp: "2026-06-04T10:00:00Z", fromStatus: "To Do", toStatus: "Concluído" },
-        ] as StatusTransition[],
-      },
-    ];
-
-    const result = calculateCycleTimeP85(issues);
+  it("calcula P85 com múltiplas issues (PERCENTILE.INC + CEILING)", () => {
+    const result = calculateCycleTimeP85([
+      issue("CT-1", "2026-06-01T10:00:00Z", "2026-06-06T10:00:00Z"),
+      issue("CT-2", "2026-06-01T10:00:00Z", "2026-06-11T10:00:00Z"),
+      issue("CT-3", "2026-06-01T10:00:00Z", "2026-06-04T10:00:00Z"),
+    ]);
     expect(result.issueCount).toBe(3);
-    expect(result.p85).not.toBeNull();
-    // CTs: [3, 5, 10] (ordenado)
-    // rank = 1 + 0.85*2 = 2.7 → intPart=2, fração=0.7
-    // valor[2]=5, valor[3]=10 → 5 + 0.7*5 = 8.5 → CEILING = 9
+    // CTs [3, 5, 10]: rank 2,7 → 5 + 0,7 × 5 = 8,5 → CEILING = 9
     expect(result.p85).toBe(9);
   });
 
   it("exclui issues sem transições válidas", () => {
-    const issues = [
-      {
-        key: "CT-1",
-        transitions: [
-          { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "To Do" },
-          { timestamp: "2026-06-06T10:00:00Z", fromStatus: "To Do", toStatus: "Concluído" },
-        ] as StatusTransition[],
-      },
-      {
-        key: "CT-INVALID",
-        transitions: [] as StatusTransition[], // Sem transições
-      },
-    ];
-
-    const result = calculateCycleTimeP85(issues);
+    const result = calculateCycleTimeP85([issue("CT-1", "2026-06-01T10:00:00Z", "2026-06-06T10:00:00Z"), { key: "CT-INVALID", transitions: [] }]);
     expect(result.issueCount).toBe(1);
-    expect(result.p85).toBe(5); // Apenas 1 issue com CT=5
+    expect(result.p85).toBe(5);
   });
 });
 
-describe("Cycle Time: todos os itens concluídos entram (regra de 07/12/2026)", () => {
-  it("nunca passou pelo fluxo (Backlog → Concluído): conta da data de criação", () => {
+describe("Cycle Time: todos os concluídos entram, a partir do compromisso (regra de 09/12/2026)", () => {
+  it("nunca passou pelo fluxo (Backlog → Concluído): 1 dia (o compromisso é a conclusão)", () => {
     const t: StatusTransition[] = [{ timestamp: "2026-11-19T17:39:00Z", fromStatus: "Backlog", toStatus: "Concluído" }];
     const r = calculateIssueCycleTime("BK-1422", t, "2026-11-10T12:00:00Z");
-    expect(r!.startDate).toBe("2026-11-10T12:00:00Z");
-    expect(r!.days).toBe(9);
+    expect(r!.startDate).toBe("2026-11-19T17:39:00Z");
+    expect(r!.days).toBe(1);
   });
-  it("sem data de criação: usa a primeira transição e entra com o mínimo de 1 dia", () => {
-    const t: StatusTransition[] = [{ timestamp: "2026-12-03T12:47:00Z", fromStatus: "Backlog", toStatus: "Concluído" }];
-    expect(calculateIssueCycleTime("BK-1478", t)!.days).toBe(1);
-  });
-  it("pulou o To Do (Selected for Development → Code Review): começa no primeiro status do fluxo", () => {
+  it("pulou Em Progresso (Selected for Development → Code Review): começa no primeiro status depois de Em Progresso", () => {
     const t: StatusTransition[] = [
       { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "Selected for Development" },
       { timestamp: "2026-06-03T10:00:00Z", fromStatus: "Selected for Development", toStatus: "Code Review" },
@@ -197,12 +146,24 @@ describe("Cycle Time: todos os itens concluídos entram (regra de 07/12/2026)", 
     ];
     expect(calculateIssueCycleTime("CT-70", t, "2026-05-20T10:00:00Z")!.days).toBe(5);
   });
-  it("nasceu no fluxo (criado já em To Do): começa na criação", () => {
+  it("criado em To Do: conta da entrada em Em Progresso, não da criação", () => {
     const t: StatusTransition[] = [
       { timestamp: "2026-06-05T10:00:00Z", fromStatus: "To Do", toStatus: "In Progress" },
       { timestamp: "2026-06-10T10:00:00Z", fromStatus: "In Progress", toStatus: "Concluído" },
     ];
-    expect(calculateIssueCycleTime("CT-71", t, "2026-06-01T10:00:00Z")!.days).toBe(9);
+    expect(calculateIssueCycleTime("CT-71", t, "2026-06-01T10:00:00Z")!.days).toBe(5);
+  });
+  it("criado já em Em Progresso: começa na criação", () => {
+    const t: StatusTransition[] = [{ timestamp: "2026-06-10T10:00:00Z", fromStatus: "In Progress", toStatus: "Concluído" }];
+    expect(calculateIssueCycleTime("CT-73", t, "2026-06-01T10:00:00Z")!.days).toBe(9);
+  });
+  it("status em qualquer grafia ('A FAZER', 'EM PROGRESSO')", () => {
+    const t: StatusTransition[] = [
+      { timestamp: "2026-06-01T10:00:00Z", fromStatus: "Backlog", toStatus: "A FAZER" },
+      { timestamp: "2026-06-04T10:00:00Z", fromStatus: "A FAZER", toStatus: "EM PROGRESSO" },
+      { timestamp: "2026-06-10T10:00:00Z", fromStatus: "EM PROGRESSO", toStatus: "Concluído" },
+    ];
+    expect(calculateIssueCycleTime("CT-74", t)!.days).toBe(6);
   });
   it("sem conclusão continua fora", () => {
     const t: StatusTransition[] = [{ timestamp: "2026-06-05T10:00:00Z", fromStatus: "Backlog", toStatus: "Cancelado" }];

@@ -1,5 +1,5 @@
 import { StatusTransition } from "@/services/jira-changelog";
-import { CYCLE_TIME_START_STATUSES, CYCLE_TIME_END_STATUSES, isPreFlowStatus } from "@/config/status-mapping";
+import { CYCLE_TIME_END_STATUSES, isCommittedStatus, isPreFlowStatus, isTodoStatus } from "@/config/status-mapping";
 import { calculateP85 } from "./percentile";
 import { calendarDaysBetween } from "@/lib/utils";
 
@@ -22,20 +22,16 @@ export interface CycleTimePeriodResult {
   issues: IssueCycleTime[];
 }
 
-/** Status fora do fluxo de trabalho que não são "antes do fluxo": conclusão e cancelamento. */
-const NOT_FLOW_STATUSES = new Set(["Cancelado", "CANCELADO", "Rejeitado"]);
-/** Status do fluxo: tudo o que não é antes do fluxo, conclusão ou cancelamento (To Do, In Progress, Code Review, Test...). */
-const isFlowStatus = (s: string) => !isPreFlowStatus(s) && !CYCLE_TIME_END_STATUSES.has(s) && !NOT_FLOW_STATUSES.has(s);
-
 /**
  * Calcula o Cycle Time de uma issue individual a partir do changelog.
  *
  * Regras:
- * - Ponto de partida: PRIMEIRA entrada no fluxo (To Do / Pendente / A Fazer ou, se o card pulou o To Do, o primeiro
- *   status do fluxo em que entrou: In Progress, Code Review, Test...). Se o card volta para antes do fluxo
- *   (Backlog, Refinamento, Selected for Development...), recomeça na próxima entrada no fluxo (igual ao WIP Aging).
- * - Card que nasceu no fluxo (criado já em To Do) ou que nunca passou pelo fluxo (ex.: Backlog → Concluído):
- *   o início é a DATA DE CRIAÇÃO (regra de 07/12/2026: todos os itens concluídos entram no Cycle Time).
+ * - Ponto de partida = PONTO DE COMPROMISSO (regra de 09/12/2026): PRIMEIRA entrada em Em Progresso ou, se o card
+ *   pulou Em Progresso, no primeiro status depois dele (Code Review, Test...). Tempo em To Do NÃO conta.
+ *   Se o card volta para To Do ou para antes do fluxo (Backlog, Refinamento, Selected for Development...), recomeça
+ *   na próxima entrada em Em Progresso (igual ao WIP Aging).
+ * - Card criado já em Em Progresso (ou depois): o início é a DATA DE CRIAÇÃO. Card que nunca passou por Em Progresso
+ *   (ex.: To Do → Concluído): conta da conclusão, com o mínimo de 1 dia (todos os concluídos entram no Cycle Time).
  * - Ponto de chegada: ÚLTIMA transição PARA "Concluído" / "Done"
  * - Unidade: dias corridos (calendário)
  * - Mínimo de 1 dia: card concluído em horas (mesmo dia, 1, 2 ou 3 horas) conta como 1 dia, nunca 0
@@ -60,20 +56,19 @@ export function calculateIssueCycleTime(
   if (endIdx < 0) return null;
   const endDate = transitions[endIdx].timestamp;
 
-  // Início = entrada no fluxo, com a MESMA regra do WIP Aging (findFlowStart): voltar para antes do fluxo zera e a
-  // contagem recomeça na próxima entrada. Card criado já no fluxo começa na criação. Só conta o que veio antes da conclusão.
-  const bornInFlow = isFlowStatus(transitions[0].fromStatus);
-  let startDate: string | null = bornInFlow ? created ?? null : null;
+  // Início = ponto de compromisso (regra de 09/12/2026): primeira entrada em Em Progresso ou em qualquer status depois
+  // dele (mesma regra do WIP Aging, findFlowStart). Voltar para To Do ou para antes do fluxo zera e a contagem
+  // recomeça na próxima entrada em Em Progresso. Card criado já em Em Progresso (ou depois) começa na criação.
+  const bornCommitted = isCommittedStatus(transitions[0].fromStatus);
+  let startDate: string | null = bornCommitted ? created ?? null : null;
   for (let i = 0; i < endIdx; i++) {
     const t = transitions[i];
-    if (isPreFlowStatus(t.toStatus)) startDate = null;
-    else if (startDate === null && (CYCLE_TIME_START_STATUSES.has(t.toStatus) || isFlowStatus(t.toStatus))) {
-      startDate = t.timestamp;
-    }
+    if (isPreFlowStatus(t.toStatus) || isTodoStatus(t.toStatus)) startDate = null;
+    else if (startDate === null && isCommittedStatus(t.toStatus)) startDate = t.timestamp;
   }
-  // Nunca passou pelo fluxo (ex.: Backlog → Concluído) ou nasceu nele sem data de criação: usa a criação; sem ela,
-  // a primeira transição (o card entra na conta, com o mínimo de 1 dia)
-  if (!startDate) startDate = created ?? transitions[0].timestamp;
+  // Nunca passou por Em Progresso (ex.: To Do → Concluído, Backlog → Concluído): o compromisso é a própria conclusão,
+  // e o card conta com o mínimo de 1 dia (todos os concluídos entram no Cycle Time)
+  if (!startDate) startDate = endDate;
 
   // Calcular dias corridos
   const start = new Date(startDate);

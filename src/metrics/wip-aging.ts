@@ -1,6 +1,6 @@
 import { StatusTransition } from "@/services/jira-changelog";
 import { calendarDaysBetween } from "@/lib/utils";
-import { CYCLE_TIME_START_STATUSES, isPreFlowStatus, isUpstreamStatus } from "@/config/status-mapping";
+import { isCommittedStatus, isPreFlowStatus, isTodoStatus, isUpstreamStatus } from "@/config/status-mapping";
 import type { KpiItem } from "@/adapters/types";
 
 /**
@@ -116,21 +116,21 @@ const AGING_BUCKETS_DEF = [
  * Regra de negócio: o aging considera o card no fluxo COMO UM TODO, não só a coluna atual.
  * Ex.: 5 dias em To Do + 10 dias em Progresso = 15 dias de WIP.
  *
- * - Início = entrada em um status de início (To Do / A Fazer / Pendente / In Progress...).
- * - Volta para antes do fluxo (Selected for Development, Refinamento, Backlog... ver PRE_FLOW_STATUSES): a contagem
- *   ZERA e recomeça na próxima entrada em To Do. Ex.: To Do em 28/10 → Selected for Development em 10/11 →
- *   To Do em 11/11 conta a partir de 11/11. Sem volta, vale a PRIMEIRA entrada (igual ao Cycle Time).
- * - Cards que nasceram já em To Do não têm transição "para To Do": nesse caso o início é a data de criação.
+ * - Início = PONTO DE COMPROMISSO (regra de 09/12/2026): entrada em Em Progresso ou em qualquer status depois dele
+ *   (Code Review, Test...). Tempo em To Do NÃO conta como dias no fluxo; cards em To Do não entram no WIP Aging.
+ * - Volta para To Do ou para antes do fluxo (Selected for Development, Refinamento, Backlog... ver PRE_FLOW_STATUSES):
+ *   a contagem ZERA e recomeça na próxima entrada em Em Progresso. Sem volta, vale a PRIMEIRA entrada (igual ao Cycle Time).
+ * - Cards que nasceram já em Em Progresso (ou depois): o início é a data de criação.
  * - Sem transições e sem data de criação: retorna null (o chamador usa a última transição como fallback).
  */
 export function findFlowStart(transitions: StatusTransition[], created?: string): string | null {
-  const bornInStart = transitions.length > 0 && CYCLE_TIME_START_STATUSES.has(transitions[0].fromStatus);
-  let start: string | null = bornInStart && created ? created : null;
+  const bornCommitted = transitions.length > 0 && isCommittedStatus(transitions[0].fromStatus);
+  let start: string | null = bornCommitted && created ? created : null;
   let enteredFlow = start !== null;
   for (const t of transitions) {
-    if (isPreFlowStatus(t.toStatus)) {
-      start = null; // saiu do fluxo: a próxima entrada em To Do recomeça a contagem
-    } else if (start === null && CYCLE_TIME_START_STATUSES.has(t.toStatus)) {
+    if (isPreFlowStatus(t.toStatus) || isTodoStatus(t.toStatus)) {
+      start = null; // voltou para To Do ou para antes do fluxo: a próxima entrada em Em Progresso recomeça a contagem
+    } else if (start === null && isCommittedStatus(t.toStatus)) {
       start = t.timestamp;
       enteredFlow = true;
     }
@@ -142,10 +142,11 @@ export function findFlowStart(transitions: StatusTransition[], created?: string)
 }
 
 /**
- * Início da contagem do WIP Upstream: a ÚLTIMA entrada no Upstream (Backlog a Selecionado para Desenvolvimento).
- * Regra de negócio: andar dentro do Upstream (Backlog → Refinamento → Selecionado) NÃO zera; sair para o fluxo
- * (To Do, In Progress...) e voltar ao Upstream recomeça a contagem na volta. Card que nasceu no Upstream e nunca
- * saiu dele conta da data de criação. Sem dado suficiente: null.
+ * Início da contagem do WIP Upstream: a ÚLTIMA entrada no Upstream (Business Definition a Selecionado para
+ * Desenvolvimento; regra de 09/12/2026, o Backlog não conta).
+ * Regra de negócio: andar dentro do Upstream (Business Definition → Refinamento → Selecionado) NÃO zera;
+ * entrar vindo do Backlog conta da entrada; sair para o fluxo (To Do, In Progress...) ou voltar ao Backlog e entrar
+ * de novo recomeça a contagem. Card que nasceu no Upstream e nunca saiu dele conta da data de criação.
  */
 export function findUpstreamStart(transitions: StatusTransition[], created?: string): string | null {
   const bornInUpstream = transitions.length === 0 || isUpstreamStatus(transitions[0].fromStatus);
@@ -187,6 +188,8 @@ export function calculateWipAging(
   /** Início da contagem: entrada no fluxo (WIP Aging, padrão) ou última entrada no Upstream (findUpstreamStart). */
   startOf: (transitions: StatusTransition[], created?: string) => string | null = findFlowStart
 ): WipAgingResult {
+  // WIP Aging: card em To Do ainda não entrou no fluxo (ponto de compromisso = Em Progresso), fica de fora
+  if (startOf === findFlowStart) issues = issues.filter((i) => !isTodoStatus(i.status));
   if (issues.length === 0) {
     return {
       totalWip: 0,

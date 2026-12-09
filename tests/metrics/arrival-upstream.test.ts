@@ -6,18 +6,29 @@ import { isUpstreamStatus } from "../../src/config/status-mapping";
 const tr = (fromStatus: string, toStatus: string, timestamp: string) => ({ fromStatus, toStatus, timestamp });
 
 describe("findUpstreamStart (WIP Upstream)", () => {
-  it("nasceu no Backlog e só andou dentro do Upstream: conta da criação", () => {
+  it("o Backlog não conta (regra de 09/12/2026): conta da entrada em Refinamento; andar dentro do Upstream não zera", () => {
     const t = [tr("Backlog", "Refinamento Técnico", "2026-11-10T10:00:00Z"), tr("Refinamento Técnico", "Selected for Development", "2026-11-20T10:00:00Z")];
+    expect(findUpstreamStart(t, "2026-11-01T10:00:00Z")).toBe("2026-11-10T10:00:00Z");
+  });
+
+  it("nasceu em Business Definition e só andou dentro do Upstream: conta da criação", () => {
+    const t = [tr("Business Definition", "Refinamento de Negócio", "2026-11-05T10:00:00Z"), tr("Refinamento de Negócio", "Refinamento Técnico", "2026-11-10T10:00:00Z")];
     expect(findUpstreamStart(t, "2026-11-01T10:00:00Z")).toBe("2026-11-01T10:00:00Z");
   });
 
-  it("voltou do fluxo para o Upstream: conta da última volta", () => {
+  it("Backlog → Business Definition: conta da entrada em Business Definition", () => {
+    const t = [tr("Backlog", "Business Definition", "2026-11-08T10:00:00Z"), tr("Business Definition", "Refinamento Técnico", "2026-11-12T10:00:00Z")];
+    expect(findUpstreamStart(t, "2026-11-01T10:00:00Z")).toBe("2026-11-08T10:00:00Z");
+  });
+
+  it("saiu do Upstream (fluxo ou Backlog) e voltou: conta da última volta", () => {
     const t = [
       tr("Backlog", "To Do", "2026-11-05T10:00:00Z"),
       tr("To Do", "Refinamento Técnico", "2026-11-12T10:00:00Z"),
       tr("Refinamento Técnico", "Backlog", "2026-11-15T10:00:00Z"),
+      tr("Backlog", "Refinamento de Negócio", "2026-11-16T10:00:00Z"),
     ];
-    expect(findUpstreamStart(t, "2026-11-01T10:00:00Z")).toBe("2026-11-12T10:00:00Z");
+    expect(findUpstreamStart(t, "2026-11-01T10:00:00Z")).toBe("2026-11-16T10:00:00Z");
   });
 
   it("sem histórico: data de criação", () => {
@@ -28,12 +39,15 @@ describe("findUpstreamStart (WIP Upstream)", () => {
     expect(isUpstreamStatus("REFINAMENTO TÉCNICO")).toBe(true);
     expect(isUpstreamStatus("Selecionado para Desenvolvimento")).toBe(true);
     expect(isUpstreamStatus("Lista de Pendências")).toBe(false);
+    // Regra de 09/12/2026: o Upstream começa em Business Definition; o Backlog fica fora
+    expect(isUpstreamStatus("Backlog")).toBe(false);
+    expect(isUpstreamStatus("Business Definition")).toBe(true);
     expect(isUpstreamStatus("To Do")).toBe(false);
   });
 
   it("calculateWipAging com a regra do Upstream: idade pela última entrada", () => {
     const res = calculateWipAging(
-      [{ key: "RF-1", summary: "x", status: "Backlog", created: "2026-11-01T12:00:00Z", transitions: [tr("To Do", "Backlog", "2026-11-20T12:00:00Z")] }],
+      [{ key: "RF-1", summary: "x", status: "Refinamento Técnico", created: "2026-11-01T12:00:00Z", transitions: [tr("To Do", "Refinamento Técnico", "2026-11-20T12:00:00Z")] }],
       new Date("2026-11-30T12:00:00Z"),
       findUpstreamStart
     );
