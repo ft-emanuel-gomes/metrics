@@ -44,12 +44,15 @@ export default function FlowCfdChart({
   periodLabel,
   onPeriod,
   loading,
+  updated,
 }: {
   cfd: CfdResult;
   period: string;
   periodLabel: string;
   onPeriod: (p: string) => void;
   loading: boolean;
+  /** "Atualizado às HH:MM" (cache do Computador de Bordo) */
+  updated?: string;
 }) {
   const t = useChartTheme();
   const [visible, setVisible] = useState<Set<CfdColumn>>(new Set(CFD_COLUMNS));
@@ -114,7 +117,7 @@ export default function FlowCfdChart({
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">CFD — fluxo acumulado</h3>
-          <p className="mt-0.5 text-[11px] t-muted">Business Definition até Concluído · {periodLabel} · {fmtDay(cfd.startDate)} a {fmtDay(cfd.endDate)}</p>
+          <p className="mt-0.5 text-[11px] t-muted">Business Definition até Concluído · {periodLabel} · {fmtDay(cfd.startDate)} a {fmtDay(cfd.endDate)}{updated ? ` · ${updated}` : ""}</p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {zoom && (

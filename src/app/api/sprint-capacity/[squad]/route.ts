@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSquad } from "@/services/squad-registry";
 import { getAuthSession } from "@/services/auth-session";
-import { fetchSprintCapacity } from "@/services/sprint-capacity";
+import { bordoCapacity } from "@/services/bordo-data";
 import { fetchBacklogEstimate } from "@/services/backlog-estimate";
 import { matchesFilter } from "@/services/metrics-from-raw";
 import { DEFAULT_ISSUE_TYPES } from "@/services/dashboard-data";
@@ -29,8 +29,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       const backlog = await fetchBacklogEstimate(squad, filter);
       return NextResponse.json({ backlog }, { headers: { "Cache-Control": "no-store" } });
     }
-    const capacity = await fetchSprintCapacity(squad, filter);
-    return NextResponse.json({ capacity }, { headers: { "Cache-Control": "no-store" } });
+    // Capacidade da sprint: cache de 10 min do Computador de Bordo (atualização automática ou "Update")
+    const { data: capacity, updatedAt } = await bordoCapacity(squad, types);
+    return NextResponse.json({ capacity, updatedAt }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json(
       { error: "CAPACITY_FAILED", message: e instanceof Error ? e.message : "erro" },

@@ -25,6 +25,7 @@ import { getLatestSprints, type SprintData } from "@/services/jira-sprints";
 import { resolveWindowStartMs } from "@/services/live-sprint-metrics";
 import { correctHistoricalCompleted, usesSprintScopedRule } from "@/metrics/sprint-scope";
 import { COMPLETED_RULE } from "./s3-raw-storage";
+import { bordoCached } from "./bordo-cache";
 import {
   saveRawPeriod,
   saveRawWip,
@@ -243,12 +244,23 @@ export async function ensureCanceledSubtasks(squad: SquadConfig, periodKey: stri
 }
 
 /**
- * Garante que WIP e R2 existem no S3 — busca do Jira se necessário.
+ * WIP e R2 da squad com o cache do Computador de Bordo (10 min, agendador; "Update" ou `refresh` busca agora).
+ * Antes, cada abertura da página buscava o WIP e os changelogs no Jira.
  */
 export async function ensureWipAndR2(
+  squad: SquadConfig,
+  opts: { refresh?: boolean } = {}
+): Promise<{ wipRaw: RawWipData | null; r2Raw: RawR2Data | null }> {
+  return (await bordoCached(squad.slug, "wip-r2", [], () => fetchWipAndR2(squad), opts)).data;
+}
+
+/**
+ * Garante que WIP e R2 existem no S3 — busca do Jira (sem cache).
+ */
+async function fetchWipAndR2(
   squad: SquadConfig
 ): Promise<{ wipRaw: RawWipData | null; r2Raw: RawR2Data | null }> {
-  // WIP é sempre real-time — buscar do Jira a cada request (dados mudam constantemente)
+  // WIP é buscado do Jira a cada ciclo do cache (dados mudam constantemente)
   const wipIssues = await fetchWipIssues(squad.project);
   const wipKeys = wipIssues.map((i) => i.key);
   const wipChangelogs = await fetchChangelogsBatch(wipKeys);

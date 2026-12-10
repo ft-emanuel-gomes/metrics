@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import WipAgingChart from "./WipAgingChart";
 import type { UpstreamWipResponse } from "@/services/upstream-wip";
+import { updatedLabel, useBordoVersion } from "@/lib/use-bordo-refresh";
 
 interface UpstreamWipCardProps {
   squadSlug: string;
@@ -18,8 +19,9 @@ interface UpstreamWipCardProps {
 const TITLE = "WIP Upstream — Backlog a Selecionado para Desenvolvimento";
 
 export default function UpstreamWipCard({ squadSlug, issueType, percentiles }: UpstreamWipCardProps) {
-  const [data, setData] = useState<UpstreamWipResponse | null>(null);
+  const [data, setData] = useState<(UpstreamWipResponse & { updatedAt?: string }) | null>(null);
   const [error, setError] = useState("");
+  const bordoVersion = useBordoVersion(squadSlug);
 
   useEffect(() => {
     let cancelled = false;
@@ -29,11 +31,11 @@ export default function UpstreamWipCard({ squadSlug, issueType, percentiles }: U
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok) throw new Error(json.message || "Falha ao buscar o WIP Upstream");
-        if (!cancelled) setData(json as UpstreamWipResponse);
+        if (!cancelled) setData(json as UpstreamWipResponse & { updatedAt?: string });
       })
       .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : "Erro ao buscar o WIP Upstream"); });
     return () => { cancelled = true; };
-  }, [squadSlug, issueType]);
+  }, [squadSlug, issueType, bordoVersion]);
 
   if (!data) {
     return (
@@ -52,7 +54,7 @@ export default function UpstreamWipCard({ squadSlug, issueType, percentiles }: U
       percentiles={percentiles}
       title={TITLE}
       columns={data.columns}
-      badge="Atualiza a cada 10 min"
+      badge={updatedLabel(data.updatedAt)}
       agePlace="no upstream"
       emptyText="Nenhum card no Upstream."
     />

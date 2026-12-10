@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useChartTheme } from "@/lib/use-chart-theme";
+import { updatedLabel, useBordoVersion } from "@/lib/use-bordo-refresh";
 import { buildArrivalThroughput, type ArrivalThroughputInput, type ArrivalThroughputPoint } from "@/metrics/arrival-throughput";
 
 interface ArrivalThroughputChartProps {
@@ -33,6 +34,8 @@ export default function ArrivalThroughputChart({ squadSlug, issueType, closedThr
   const [inputs, setInputs] = useState<ArrivalThroughputInput[] | null>(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const bordoVersion = useBordoVersion(squadSlug);
 
   useEffect(() => {
     let cancelled = false;
@@ -41,11 +44,11 @@ export default function ArrivalThroughputChart({ squadSlug, issueType, closedThr
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok) throw new Error(json.message || "Falha ao buscar o Arrival & Throughput");
-        if (!cancelled) { setInputs(json.sprints as ArrivalThroughputInput[]); setError(""); }
+        if (!cancelled) { setInputs(json.sprints as ArrivalThroughputInput[]); setUpdatedAt(json.updatedAt ?? null); setError(""); }
       })
       .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : "Erro ao buscar o Arrival & Throughput"); });
     return () => { cancelled = true; };
-  }, [squadSlug, issueType, tick]);
+  }, [squadSlug, issueType, tick, bordoVersion]);
 
   // Vigente e próxima em tempo real
   useEffect(() => {
@@ -76,7 +79,7 @@ export default function ArrivalThroughputChart({ squadSlug, issueType, closedThr
       <div className="mb-3 flex items-start justify-between gap-3">
         <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">Arrival &amp; Throughput rate — itens por dia</h3>
         <span className="shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold" style={{ background: "var(--ds-color-feedback-primary-surface)", color: "var(--ds-color-feedback-primary-label)" }}>
-          Tempo real
+          {updatedLabel(updatedAt)}
         </span>
       </div>
 

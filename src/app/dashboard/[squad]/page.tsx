@@ -25,6 +25,9 @@ import SprintBurndown from "@/components/dashboard/SprintBurndown";
 import ArrivalThroughputChart from "@/components/dashboard/ArrivalThroughputChart";
 import UpstreamWipCard from "@/components/dashboard/UpstreamWipCard";
 import FlowBoard from "@/components/dashboard/FlowBoard";
+import BordoUpdateBar from "@/components/dashboard/BordoUpdateBar";
+import { getBordoStatus } from "@/services/bordo-cache";
+import { updatedLabel } from "@/lib/updated-label";
 import SprintExecutive from "@/components/dashboard/SprintExecutive";
 import LiveSprintMetrics from "@/components/dashboard/LiveSprintMetrics";
 import OccupationBars from "@/components/dashboard/OccupationBars";
@@ -317,7 +320,10 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
 
         {isBordo ? (
           <>
-            {/* Computador de Bordo: tudo da sprint vigente, em tempo real */}
+            {/* Computador de Bordo: dados da sprint vigente, atualizados a cada 10 min no servidor (ou no "Update") */}
+            <div className="mt-4">
+              <BordoUpdateBar squadSlug={slug} />
+            </div>
             {/* Resumo executivo: Features priorizadas, avanço e bloqueios (primeira leitura do fórum) */}
             <div className="mt-4">
               <SprintExecutive squadSlug={slug} issueType={issueTypeParam} releaseProgress={data.r2Progress} />
@@ -330,7 +336,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
             </div>
             <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
               {data.wipAging ? (
-                <WipAgingChart wipAging={data.wipAging} percentiles={data.percentiles} />
+                <WipAgingChart wipAging={data.wipAging} percentiles={data.percentiles} badge={updatedLabel(getBordoStatus(slug).squad.updatedAt ?? new Date().toISOString())} />
               ) : (
                 <div className="theme-section flex items-center justify-center">
                   <p className="text-[11px] t-muted">Nenhum item em andamento no momento.</p>

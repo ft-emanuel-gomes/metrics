@@ -7,12 +7,14 @@ import { useEffect, useState } from "react";
 import FlowCfdChart from "./FlowCfdChart";
 import UpstreamFunnel from "./UpstreamFunnel";
 import type { FlowResponse } from "@/services/flow-cfd";
+import { updatedLabel, useBordoVersion } from "@/lib/use-bordo-refresh";
 
 export default function FlowBoard({ squadSlug, issueType }: { squadSlug: string; issueType?: string }) {
   const [period, setPeriod] = useState("sprints");
-  const [data, setData] = useState<FlowResponse | null>(null);
+  const [data, setData] = useState<(FlowResponse & { updatedAt?: string }) | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const bordoVersion = useBordoVersion(squadSlug);
 
   useEffect(() => {
     let cancelled = false;
@@ -24,7 +26,7 @@ export default function FlowBoard({ squadSlug, issueType }: { squadSlug: string;
         const json = await res.json();
         if (!res.ok) throw new Error(json.message || "Falha ao buscar o CFD e o Funil");
         if (!cancelled) {
-          setData(json as FlowResponse);
+          setData(json as FlowResponse & { updatedAt?: string });
           setError("");
         }
       })
@@ -37,7 +39,7 @@ export default function FlowBoard({ squadSlug, issueType }: { squadSlug: string;
     return () => {
       cancelled = true;
     };
-  }, [squadSlug, issueType, period]);
+  }, [squadSlug, issueType, period, bordoVersion]);
 
   if (!data) {
     return (
@@ -52,7 +54,7 @@ export default function FlowBoard({ squadSlug, issueType }: { squadSlug: string;
 
   return (
     <div className="flex flex-col gap-4">
-      <FlowCfdChart cfd={data.cfd} period={data.period} periodLabel={data.periodLabel} onPeriod={setPeriod} loading={loading} />
+      <FlowCfdChart cfd={data.cfd} period={data.period} periodLabel={data.periodLabel} onPeriod={setPeriod} loading={loading} updated={updatedLabel(data.updatedAt)} />
       <UpstreamFunnel funnel={data.funnel} />
     </div>
   );

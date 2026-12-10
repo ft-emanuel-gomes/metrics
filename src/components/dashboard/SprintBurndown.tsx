@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { BurndownSprintOption, SprintBurndownResponse as SprintBurndownResult } from "@/services/jira-burndown";
 import { useChartTheme } from "@/lib/use-chart-theme";
+import { updatedLabel, useBordoVersion } from "@/lib/use-bordo-refresh";
 
 interface SprintBurndownProps {
   squadSlug: string;
@@ -49,6 +50,8 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
   /** Sprint escolhida; null = padrão (vigente; sem vigente, a encerrada mais recente) */
   const [sprintId, setSprintId] = useState<number | null>(null);
   const [options, setOptions] = useState<BurndownSprintOption[]>([]);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const bordoVersion = useBordoVersion(squadSlug);
 
   const load = useCallback(async () => {
     try {
@@ -67,12 +70,15 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
       if (!json.burndown) { setData(null); setState("empty"); return; }
       setOptions(json.burndown.availableSprints ?? []);
       setData(json.burndown as SprintBurndownResult);
+      setUpdatedAt(json.updatedAt ?? null);
       setState("ok");
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Erro ao buscar o burndown");
       setState("error");
     }
-  }, [squadSlug, issueType, hoursMode, person, sprintId]);
+    // bordoVersion: recarrega no "Update" do Computador de Bordo
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [squadSlug, issueType, hoursMode, person, sprintId, bordoVersion]);
 
   useEffect(() => {
     load();
@@ -93,7 +99,7 @@ export default function SprintBurndown({ squadSlug, issueType, embedded = false 
   }, [options]);
 
   const wrap = embedded ? "flex flex-1 flex-col justify-center" : "theme-section flex flex-col";
-  const badge = data?.sprintState === "closed" ? `Encerrada em ${fmtDate(data.sprint.endDate)}` : "Tempo real";
+  const badge = data?.sprintState === "closed" ? `Encerrada em ${fmtDate(data.sprint.endDate)}` : updatedLabel(updatedAt);
   // Largura pelo conteúdo, sem passar do card (o bloco de controles quebra linha em vez de vazar)
   const selectCls = "theme-input min-w-0 max-w-full truncate rounded-md py-0.5 text-[11px]";
   const labelCls = "flex min-w-0 max-w-full items-center gap-1.5 text-[11px] font-semibold t-secondary";

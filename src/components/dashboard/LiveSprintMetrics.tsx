@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { LiveSprintMetrics as LiveData } from "@/services/live-sprint-metrics";
 import { useChartTheme, type ChartTheme } from "@/lib/use-chart-theme";
+import { updatedLabel, useBordoVersion } from "@/lib/use-bordo-refresh";
 
 interface LiveSprintMetricsProps {
   squadSlug: string;
@@ -61,6 +62,8 @@ export default function LiveSprintMetrics({ squadSlug, issueType, reference }: L
   const t = useChartTheme();
   const [data, setData] = useState<LiveData | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "empty" | "error">("loading");
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const bordoVersion = useBordoVersion(squadSlug);
 
   const load = useCallback(async () => {
     try {
@@ -74,11 +77,14 @@ export default function LiveSprintMetrics({ squadSlug, issueType, reference }: L
         return;
       }
       setData(json.live as LiveData);
+      setUpdatedAt(json.updatedAt ?? null);
       setState("ok");
     } catch {
       setState("error");
     }
-  }, [squadSlug, issueType]);
+    // bordoVersion: recarrega no "Update" do Computador de Bordo
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [squadSlug, issueType, bordoVersion]);
 
   useEffect(() => {
     load();
@@ -100,7 +106,7 @@ export default function LiveSprintMetrics({ squadSlug, issueType, reference }: L
         )}
       </div>
       <span className="rounded-full px-2.5 py-1 text-[10px] font-semibold" style={{ background: "var(--ds-color-feedback-primary-surface)", color: "var(--ds-color-feedback-primary-label)" }}>
-        Tempo real
+        {updatedLabel(updatedAt)}
       </span>
     </div>
   );

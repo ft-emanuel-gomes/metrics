@@ -22,6 +22,7 @@ import { refreshSprintCapacity, validateAllocationPct, validateHoursPerDay, type
 import { availablePct, capToAvailable, describeElsewhere, sprintsOverlap, type ElsewhereAllocation } from "@/metrics/cross-squad-allocation";
 import { listSquads } from "./squad-registry";
 import { getCacheManager } from "@/cache/cache-manager";
+import { invalidateBordo } from "./bordo-cache";
 
 export type { SprintCapacityConfig } from "@/metrics/capacity-resolution";
 
@@ -338,6 +339,8 @@ export async function saveSprintCapacityAdjustment(
   }
   const config: SprintCapacityConfig = { version: 2, source: "ajustada", members, ...(businessDays ? { businessDays } : {}) };
   await updateConfig<SprintCapacityConfig>(sprintKey(squad.slug, sprint.id), () => config, { actor });
+  // Capacidade alterada: o Computador de Bordo da squad é refeito na próxima leitura (sem esperar o ciclo de 10 min)
+  invalidateBordo(squad.slug);
   return resolveSprintCapacity(squad, sprint, { materialize: false });
 }
 
@@ -352,6 +355,8 @@ export async function refreshEditableSprintCapacity(squad: SquadConfig): Promise
   const sprints = [open.active, open.next].filter((s): s is OpenSprint => !!s);
   // Vigente primeiro: a próxima herda dela
   for (const s of sprints) await refreshOpenSprint(squad, s);
+  // Integrantes ou horas alterados: o Computador de Bordo da squad é refeito na próxima leitura
+  invalidateBordo(squad.slug);
 }
 
 async function refreshOpenSprint(squad: SquadConfig, editable: OpenSprint): Promise<void> {

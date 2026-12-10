@@ -5,6 +5,7 @@ import { BurndownSprintNotAllowedError, fetchSprintBurndown, type SprintBurndown
 import { getCacheManager } from "@/cache/cache-manager";
 import { matchesFilter } from "@/services/metrics-from-raw";
 import { canFilterBurndownByPerson } from "@/services/tech-leadership";
+import { bordoBurndown } from "@/services/bordo-data";
 import { UNASSIGNED_ID } from "@/metrics/sprint-executive";
 
 // Burndown é sempre tempo real: sem cache do Next nem do app.
@@ -57,6 +58,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const hit = cacheKey ? cache.get<SprintBurndownResponse>(cacheKey) : undefined;
   if (hit) return NextResponse.json({ burndown: hit, methodology: squad.methodology, canFilterPeople }, { headers: NO_STORE });
   try {
+    // Sprint vigente: cache de 10 min do Computador de Bordo (atualização automática ou "Update")
+    if (sprintId === undefined) {
+      const { data, updatedAt } = await bordoBurndown(squad, issueTypes, mode, { person, includePeople: canFilterPeople });
+      return NextResponse.json({ burndown: data, methodology: squad.methodology, canFilterPeople, updatedAt }, { headers: NO_STORE });
+    }
     const data = await fetchSprintBurndown(squad, issueTypes && issueTypes.length > 0 ? (t) => matchesFilter(t, issueTypes) : undefined, mode, {
       person,
       includePeople: canFilterPeople,

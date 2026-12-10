@@ -3,6 +3,7 @@ import { getSquad } from "@/services/squad-registry";
 import { getAuthSession } from "@/services/auth-session";
 import { canViewApuracao } from "@/lib/apuracao-access-rules";
 import { getReleaseProgress, listReleaseOptions } from "@/services/release-progress";
+import { bordoReleaseProgress } from "@/services/bordo-data";
 
 // Release vigente é tempo real; as encerradas vêm do snapshot no S3. Sem cache do Next.
 export const dynamic = "force-dynamic";
@@ -30,6 +31,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const allowed = target.state === "active" ? fullAccess : canViewApuracao(session, slug);
     if (!allowed) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403, headers: noStore });
 
+    // Vigente (Computador de Bordo): cache de 10 min; encerrada: snapshot do S3, lido na hora
+    if (target.state === "active" && !requested) {
+      const { data, updatedAt } = await bordoReleaseProgress(squad);
+      return NextResponse.json({ ...data, updatedAt }, { headers: noStore });
+    }
     const progress = await getReleaseProgress(squad, target.name);
     return NextResponse.json({ releases, progress }, { headers: noStore });
   } catch (e) {

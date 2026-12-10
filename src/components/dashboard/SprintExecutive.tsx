@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import MetricTooltip from "@/components/ui/MetricTooltip";
 import type { R2ProgressResult } from "@/metrics/r2-progress";
 import R2Progress from "./R2Progress";
+import { useBordoVersion } from "@/lib/use-bordo-refresh";
 import type { DomainCommitment } from "@/metrics/release-commitment";
 import { UNASSIGNED_ID, buildExecutiveNarrative, type ExecFeature, type ExecFeaturePerson, type FeatureState, type SprintExecutiveResult } from "@/metrics/sprint-executive";
 
@@ -400,6 +401,7 @@ export default function SprintExecutive({ squadSlug, issueType, releaseProgress 
   const [openKeys, setOpenKeys] = useState<Set<string>>(new Set());
   const toggle = (key: string) => setOpenKeys((prev) => { const next = new Set(prev); if (next.has(key)) next.delete(key); else next.add(key); return next; });
 
+  const bordoVersion = useBordoVersion(squadSlug);
   const load = useCallback(async () => {
     try {
       const qs = issueType ? `?issueType=${encodeURIComponent(issueType)}` : "";
@@ -413,7 +415,9 @@ export default function SprintExecutive({ squadSlug, issueType, releaseProgress 
       setMessage(e instanceof Error ? e.message : "Erro ao buscar o resumo da sprint");
       setState("error");
     }
-  }, [squadSlug, issueType]);
+    // bordoVersion: recarrega no "Update" do Computador de Bordo
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [squadSlug, issueType, bordoVersion]);
 
   useEffect(() => {
     load();

@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSquad } from "@/services/squad-registry";
 import { getAuthSession } from "@/services/auth-session";
-import { FLOW_PERIODS, fetchFlow, type FlowPeriod } from "@/services/flow-cfd";
-import { getSprintNamer } from "@/services/sprint-display";
-import { matchesFilter } from "@/services/metrics-from-raw";
-import { DEFAULT_ISSUE_TYPES } from "@/services/dashboard-data";
+import { FLOW_PERIODS, type FlowPeriod } from "@/services/flow-cfd";
+import { bordoFlow } from "@/services/bordo-data";
 
 export const dynamic = "force-dynamic";
 
@@ -21,14 +19,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const sp = request.nextUrl.searchParams;
   const param = sp.get("issueType")?.split(",").filter(Boolean);
-  const types = param && param.length > 0 ? param : DEFAULT_ISSUE_TYPES;
   const periodParam = sp.get("period") ?? "sprints";
   if (!(FLOW_PERIODS as readonly string[]).includes(periodParam)) return NextResponse.json({ error: "INVALID", message: "Período inválido." }, { status: 400 });
   const noStore = { "Cache-Control": "no-store" };
   try {
-    const namer = await getSprintNamer();
-    const data = await fetchFlow(squad, (t) => matchesFilter(t, types), periodParam as FlowPeriod, (n, s) => namer(n, s ?? new Date().toISOString()));
-    return NextResponse.json(data, { headers: noStore });
+    // Cache de 10 min do Computador de Bordo (atualização automática ou "Update")
+    const { data, updatedAt } = await bordoFlow(squad, param, periodParam as FlowPeriod);
+    return NextResponse.json({ ...data, updatedAt }, { headers: noStore });
   } catch (e) {
     return NextResponse.json({ error: "FLOW_FAILED", message: e instanceof Error ? e.message : "erro" }, { status: 502, headers: noStore });
   }

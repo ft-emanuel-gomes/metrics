@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSquad } from "@/services/squad-registry";
 import { getAuthSession } from "@/services/auth-session";
-import { fetchLiveSprintMetrics } from "@/services/live-sprint-metrics";
-import { matchesFilter } from "@/services/metrics-from-raw";
-import { DEFAULT_ISSUE_TYPES } from "@/services/dashboard-data";
+import { bordoLive } from "@/services/bordo-data";
 
 // Computador de Bordo: sempre tempo real, sem cache do Next nem do app.
 export const dynamic = "force-dynamic";
@@ -20,10 +18,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   // Mesmo filtro de tipos da tela; sem filtro, os tipos padrão do dashboard
   const param = request.nextUrl.searchParams.get("issueType")?.split(",").filter(Boolean);
-  const types = param && param.length > 0 ? param : DEFAULT_ISSUE_TYPES;
   try {
-    const live = await fetchLiveSprintMetrics(squad, (t) => matchesFilter(t, types));
-    return NextResponse.json({ live }, { headers: { "Cache-Control": "no-store" } });
+    // Cache de 10 min do Computador de Bordo (atualização automática ou "Update")
+    const { data: live, updatedAt } = await bordoLive(squad, param);
+    return NextResponse.json({ live, updatedAt }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return NextResponse.json(
       { error: "LIVE_FAILED", message: e instanceof Error ? e.message : "erro" },

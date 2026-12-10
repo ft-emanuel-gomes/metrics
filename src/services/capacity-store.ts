@@ -4,6 +4,7 @@
  */
 
 import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { invalidateBordo } from "./bordo-cache";
 import fs from "fs";
 import path from "path";
 
@@ -158,6 +159,8 @@ export async function saveCapacityConfig(
   // Invalidar cache
   cacheState.data = all;
   cacheState.ts = Date.now();
+  // Capacidade alterada: o Computador de Bordo da squad é refeito na próxima leitura
+  invalidateBordo(squad);
 }
 
 /**

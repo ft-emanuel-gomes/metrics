@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { R2ProgressResult, R2ItemCount } from "@/metrics/r2-progress";
 import ScopeDonut from "./ScopeDonut";
+import { useBordoVersion } from "@/lib/use-bordo-refresh";
 
 interface ReleaseProgressDto extends R2ProgressResult {
   state: "active" | "closed";
@@ -81,6 +82,8 @@ export default function R2Progress({ r2Progress, embedded = false, squadSlug, re
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
+  // "Update" do Computador de Bordo recarrega a release vigente (o servidor já tem o dado novo em cache)
+  const bordoVersion = useBordoVersion(squadSlug ?? "");
 
   useEffect(() => {
     if (!squadSlug) return;
@@ -98,7 +101,7 @@ export default function R2Progress({ r2Progress, embedded = false, squadSlug, re
       .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : "Erro ao buscar o progresso da release"); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [squadSlug, release, tick]);
+  }, [squadSlug, release, tick, bordoVersion]);
 
   // Release vigente: atualiza a cada 2 min (tempo real). Encerrada é snapshot e não muda.
   const activeState = fetched?.state === "active";
