@@ -1,0 +1,60 @@
+import { describe, it, expect } from "vitest";
+import { buildCfd, buildFunnelDay, cfdColumnOf, statusAt, type FlowCard } from "../../src/metrics/flow-cfd";
+
+// Datas em Brasília: 12:00Z = 09:00 BRT do mesmo dia
+const card = (key: string, created: string, current: string, transitions: [string, string, string][]): FlowCard => ({
+  key,
+  summary: key,
+  issueType: "Story",
+  created,
+  currentStatus: current,
+  transitions: transitions.map(([timestamp, fromStatus, toStatus]) => ({ timestamp, fromStatus, toStatus })),
+});
+
+const A = card("RF-1", "2026-12-01T12:00:00Z", "In Progress", [
+  ["2026-12-02T12:00:00Z", "Backlog", "Business Definition"],
+  ["2026-12-03T12:00:00Z", "Business Definition", "Refinamento Técnico"],
+  ["2026-12-04T12:00:00Z", "Refinamento Técnico", "Selected for Development"],
+  ["2026-12-05T12:00:00Z", "Selected for Development", "In Progress"],
+]);
+const B = card("RF-2", "2026-11-01T12:00:00Z", "Concluído", [["2026-12-03T12:00:00Z", "Test", "Concluído"]]);
+const OLD_DONE = card("RF-3", "2026-10-01T12:00:00Z", "Concluído", [["2026-11-10T12:00:00Z", "Test", "Concluído"]]);
+const NOW = new Date("2026-12-05T20:00:00Z").getTime();
+
+describe("CFD e Funil do Upstream (regra de 10/12/2026)", () => {
+  it("status do Jira → faixa do CFD (Backlog fica fora)", () => {
+    expect(cfdColumnOf("Selected for Development")).toBe("Selecionado para Desenvolvimento");
+    expect(cfdColumnOf("REFINAMENTO TÉCNICO")).toBe("Refinamento Técnico");
+    expect(cfdColumnOf("Backlog")).toBeNull();
+    expect(cfdColumnOf("Lista de Pendências")).toBeNull();
+  });
+
+  it("status no instante pelo changelog", () => {
+    expect(statusAt(A, new Date("2026-12-01T20:00:00Z").getTime())).toBe("Backlog");
+    expect(statusAt(A, new Date("2026-12-03T20:00:00Z").getTime())).toBe("Refinamento Técnico");
+  });
+
+  it("CFD por dia; Concluído acumula só o que foi concluído no período", () => {
+    const cfd = buildCfd([A, B, OLD_DONE], "2026-12-01", NOW);
+    expect(cfd.days.map((d) => d.date)).toEqual(["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]);
+    const d = Object.fromEntries(cfd.days.map((x) => [x.date, x.counts]));
+    expect(d["2026-12-02"]["Business Definition"]).toBe(1);
+    expect(d["2026-12-03"]["Refinamento Técnico"]).toBe(1);
+    expect(d["2026-12-03"]["Concluído"]).toBe(1); // RF-2; RF-3 foi concluído antes do período
+    expect(d["2026-12-05"]["In Progress"]).toBe(1);
+    expect(cfd.summary.arrivals).toBe(1); // RF-1 entrou no fluxo no período (RF-2 já estava em Test)
+    expect(cfd.summary.completed).toBe(1);
+  });
+
+  it("funil do dia: diferença, avanço, entrada do Backlog e movidos para Selecionado", () => {
+    const d2 = buildFunnelDay([A], "2026-12-02", NOW);
+    expect(d2.enteredFromBacklog).toBe(1);
+    expect(d2.stages[0]).toMatchObject({ stage: "Business Definition", count: 1, delta: 1 });
+    const d3 = buildFunnelDay([A], "2026-12-03", NOW);
+    // Business Definition → Refinamento Técnico (pulou Refinamento de Negócio): cruza as duas primeiras fronteiras
+    expect(d3.moves.map((m) => m.forward)).toEqual([1, 1, 0]);
+    const d4 = buildFunnelDay([A], "2026-12-04", NOW);
+    expect(d4.toSelected).toEqual({ total: 1, byOrigin: { "Refinamento Técnico": 1 } });
+    expect(d4.selected).toMatchObject({ count: 1, delta: 1 });
+  });
+});

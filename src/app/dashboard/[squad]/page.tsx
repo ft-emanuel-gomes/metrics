@@ -24,6 +24,7 @@ import WipAgingChart from "@/components/dashboard/WipAgingChart";
 import SprintBurndown from "@/components/dashboard/SprintBurndown";
 import ArrivalThroughputChart from "@/components/dashboard/ArrivalThroughputChart";
 import UpstreamWipCard from "@/components/dashboard/UpstreamWipCard";
+import FlowBoard from "@/components/dashboard/FlowBoard";
 import SprintExecutive from "@/components/dashboard/SprintExecutive";
 import LiveSprintMetrics from "@/components/dashboard/LiveSprintMetrics";
 import OccupationBars from "@/components/dashboard/OccupationBars";
@@ -347,6 +348,10 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
                   .map((p) => ({ id: p.period.id as number, throughput: p.throughput.total }))}
               />
               <UpstreamWipCard squadSlug={slug} issueType={issueTypeParam} percentiles={data.percentiles} />
+            </div>
+            {/* CFD (Business Definition até Concluído) na largura toda e, abaixo, o Funil do Upstream */}
+            <div className="mt-4">
+              <FlowBoard squadSlug={slug} issueType={issueTypeParam} />
             </div>
           </>
         ) : (
