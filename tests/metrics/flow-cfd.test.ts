@@ -49,7 +49,9 @@ describe("CFD e Funil do Upstream (regra de 10/12/2026)", () => {
   it("funil do dia: diferença, avanço, entrada do Backlog e movidos para Selecionado", () => {
     const d2 = buildFunnelDay([A], "2026-12-02", NOW);
     expect(d2.enteredFromBacklog).toBe(1);
-    expect(d2.stages[0]).toMatchObject({ stage: "Business Definition", count: 1, delta: 1 });
+    expect(d2.stages[0]).toMatchObject({ stage: "Business Definition", count: 1, previous: 0, delta: 1, entered: 1, left: 0 });
+    // No dia seguinte o card sai de Business Definition: ontem 1 + entraram 0 − saíram 1 = hoje 0
+    expect(buildFunnelDay([A], "2026-12-03", NOW).stages[0]).toMatchObject({ previous: 1, count: 0, entered: 0, left: 1, delta: -1 });
     const d3 = buildFunnelDay([A], "2026-12-03", NOW);
     // Business Definition → Refinamento Técnico (pulou Refinamento de Negócio): cruza as duas primeiras fronteiras
     expect(d3.moves.map((m) => m.forward)).toEqual([1, 1, 0]);

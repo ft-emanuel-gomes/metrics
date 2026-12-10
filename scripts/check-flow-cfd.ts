@@ -23,7 +23,7 @@ import { getSprintNamer } from "../src/services/sprint-display";
     for (const d of f.funnel.slice(0, 3)) {
       console.log(
         `  funil ${d.date}: ` +
-          d.stages.map((x) => `${x.stage} ${x.count} (${x.delta >= 0 ? "+" : ""}${x.delta})`).join(" | ") +
+          d.stages.map((x) => `${x.stage} ${x.previous}+${x.entered}-${x.left}=${x.count}${x.previous + x.entered - x.left === x.count ? " ok" : " ERRO"}`).join(" | ") +
           ` | Selecionado ${d.selected.count} (+${d.toSelected.total} no dia: ${JSON.stringify(d.toSelected.byOrigin)}) | do Backlog ${d.enteredFromBacklog} | ` +
           d.moves.map((m) => `${m.from}→${m.to} ↓${m.forward} ↑${m.back}`).join("; ")
       );

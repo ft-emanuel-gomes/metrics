@@ -272,8 +272,14 @@ function funnelIndex(status: string | null): number | null {
 export interface FunnelStageDay {
   stage: CfdColumn;
   count: number;
-  /** Diferença em relação ao fim do dia anterior */
+  /** Quantidade no fim do dia anterior */
+  previous: number;
+  /** Saldo do dia: count − previous (= entraram − saíram) */
   delta: number;
+  /** Cards que entraram na etapa no dia (inclui os que entraram e saíram no mesmo dia) */
+  entered: number;
+  /** Cards que saíram da etapa no dia (para frente ou para trás) */
+  left: number;
   cards: { key: string; summary: string }[];
 }
 
@@ -287,7 +293,7 @@ export interface FunnelDay {
   /** Movidos para Selecionado para Desenvolvimento no dia, por origem */
   toSelected: { total: number; byOrigin: Record<string, number> };
   /** Selecionado para Desenvolvimento no fim do dia */
-  selected: { count: number; delta: number; cards: { key: string; summary: string }[] };
+  selected: { count: number; previous: number; delta: number; entered: number; left: number; cards: { key: string; summary: string }[] };
 }
 
 export function buildFunnelDay(cards: FlowCard[], date: string, nowMs: number = Date.now()): FunnelDay {
@@ -296,9 +302,38 @@ export function buildFunnelDay(cards: FlowCard[], date: string, nowMs: number = 
   const at = (c: FlowCard, ms: number) => funnelIndex(statusAt(c, ms));
 
   const stageList = (idx: number, ms: number) => cards.filter((c) => at(c, ms) === idx);
+  // Entradas e saídas de cada etapa (0..2) e de Selecionado (3) no dia
+  const entered = [0, 0, 0, 0];
+  const left = [0, 0, 0, 0];
+  for (const c of cards) {
+    // Criado no dia já numa etapa (sem transição no changelog): conta como entrada, para fechar ontem + entraram − saíram = hoje
+    const createdMs = new Date(c.created).getTime();
+    if (createdMs > prevEnd && createdMs <= curEnd) {
+      const initial = funnelIndex(c.transitions.length > 0 ? c.transitions[0].fromStatus : c.currentStatus);
+      if (initial !== null && initial <= 3) entered[initial] += 1;
+    }
+    for (const t of c.transitions) {
+      const ts = new Date(t.timestamp).getTime();
+      if (ts <= prevEnd || ts > curEnd) continue;
+      const a = funnelIndex(t.fromStatus);
+      const b = funnelIndex(t.toStatus);
+      if (a === b) continue;
+      if (b !== null && b <= 3) entered[b] += 1;
+      if (a !== null && a <= 3) left[a] += 1;
+    }
+  }
   const stages: FunnelStageDay[] = FUNNEL_STAGES.map((stage, i) => {
     const cur = stageList(i, curEnd);
-    return { stage, count: cur.length, delta: cur.length - stageList(i, prevEnd).length, cards: cur.map((c) => ({ key: c.key, summary: c.summary })) };
+    const previous = stageList(i, prevEnd).length;
+    return {
+      stage,
+      count: cur.length,
+      previous,
+      delta: cur.length - previous,
+      entered: entered[i],
+      left: left[i],
+      cards: cur.map((c) => ({ key: c.key, summary: c.summary })),
+    };
   });
   const selNow = stageList(3, curEnd);
   const selPrev = stageList(3, prevEnd);
@@ -334,6 +369,13 @@ export function buildFunnelDay(cards: FlowCard[], date: string, nowMs: number = 
     moves,
     enteredFromBacklog,
     toSelected: { total: toSelected, byOrigin },
-    selected: { count: selNow.length, delta: selNow.length - selPrev.length, cards: selNow.map((c) => ({ key: c.key, summary: c.summary })) },
+    selected: {
+      count: selNow.length,
+      previous: selPrev.length,
+      delta: selNow.length - selPrev.length,
+      entered: entered[3],
+      left: left[3],
+      cards: selNow.map((c) => ({ key: c.key, summary: c.summary })),
+    },
   };
 }

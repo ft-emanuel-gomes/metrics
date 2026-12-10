@@ -28,8 +28,17 @@ export default function UpstreamFunnel({ funnel }: { funnel: FunnelDay[] }) {
   const blocks = useMemo(() => {
     if (!day) return [];
     return [
-      ...day.stages.map((s) => ({ stage: s.stage, count: s.count, delta: s.delta, cards: s.cards, exit: false })),
-      { stage: "Selecionado para Desenvolvimento" as const, count: day.selected.count, delta: day.selected.delta, cards: day.selected.cards, exit: true },
+      ...day.stages.map((s) => ({ stage: s.stage, count: s.count, previous: s.previous, delta: s.delta, entered: s.entered, left: s.left, cards: s.cards, exit: false })),
+      {
+        stage: "Selecionado para Desenvolvimento" as const,
+        count: day.selected.count,
+        previous: day.selected.previous,
+        delta: day.selected.delta,
+        entered: day.selected.entered,
+        left: day.selected.left,
+        cards: day.selected.cards,
+        exit: true,
+      },
     ];
   }, [day]);
   if (!day) return null;
@@ -93,8 +102,8 @@ export default function UpstreamFunnel({ funnel }: { funnel: FunnelDay[] }) {
                     color: "var(--ds-color-content-title)",
                   }}
                 >
-                  <span className="max-w-full truncate text-[11px] font-semibold">
-                    {b.stage} · {b.count} <span style={{ color: deltaColor(b.delta) }}>({signed(b.delta)})</span>
+                  <span className="max-w-full truncate text-[11px] font-semibold" title={`Ontem ${b.previous} → hoje ${b.count}: entraram ${b.entered}, saíram ${b.left}`}>
+                    {b.stage} · {b.count} <span style={{ color: deltaColor(b.delta) }}>(saldo {signed(b.delta)})</span>
                   </span>
                   {dots.length > 0 && (
                     <span className="flex max-w-full flex-wrap justify-center gap-[3px]">
@@ -134,16 +143,22 @@ export default function UpstreamFunnel({ funnel }: { funnel: FunnelDay[] }) {
           <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--ds-color-content-caption)" }}>
             {prevLabel} → {fmtDay(day.date)}
           </p>
-          <ul className="space-y-1">
+          {/* Conta de cada etapa: ontem → hoje, com quantos entraram e saíram (ontem + entraram − saíram = hoje) */}
+          <ul className="space-y-1.5">
             {blocks.map((b) => (
-              <li key={b.stage} className="flex items-center justify-between gap-2">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: CFD_COLORS[b.stage] }} />
-                  <span className="truncate" title={b.stage}>{b.stage}</span>
-                </span>
-                <span className="shrink-0 tabular-nums">
-                  {b.count} <span style={{ color: deltaColor(b.delta) }}>({signed(b.delta)})</span>
-                </span>
+              <li key={b.stage}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-1.5 font-semibold" style={{ color: "var(--ds-color-content-title)" }}>
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: CFD_COLORS[b.stage] }} />
+                    <span className="truncate" title={b.stage}>{short(b.stage)}</span>
+                  </span>
+                  <span className="shrink-0 tabular-nums">
+                    {b.previous} → {b.count} <span style={{ color: deltaColor(b.delta) }}>(saldo {signed(b.delta)})</span>
+                  </span>
+                </div>
+                <p className="pl-4 text-[10px] t-muted">
+                  entraram {b.entered} · saíram {b.left}
+                </p>
               </li>
             ))}
           </ul>
@@ -182,7 +197,9 @@ export default function UpstreamFunnel({ funnel }: { funnel: FunnelDay[] }) {
           </ul>
         </div>
       )}
-      <p className="mt-2 text-[10px] t-muted">Cada bolinha é um card (mouse mostra, clique abre no Jira). Clique numa etapa para listar os cards.</p>
+      <p className="mt-2 text-[10px] t-muted">
+        Saldo = quantidade de hoje − quantidade de ontem (ontem + entraram − saíram). Os avanços entre etapas incluem os cards que entraram e saíram no mesmo dia. Cada bolinha é um card (mouse mostra, clique abre no Jira). Clique numa etapa para listar os cards.
+      </p>
     </div>
   );
 }
