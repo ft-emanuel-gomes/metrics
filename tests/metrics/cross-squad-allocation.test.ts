@@ -51,17 +51,27 @@ describe("decisão da capacidade com o disponível", () => {
     ],
   };
 
-  it("herança da próxima sprint limitada ao disponível", () => {
+  it("opção 1: herança NÃO corta quem já estava na squad (acima de 100% só é sinalizado)", () => {
     const d = decideSprintCapacity({ ...base, own: null, previous: { sprintId: 1, config: prev } });
-    expect(d.members.find((m) => m.accountId === "ana")!.allocationPct).toBe(50);
-    expect(d.members.find((m) => m.accountId === "bia")!.allocationPct).toBe(100);
-    expect(d.cappedMemberIds).toEqual(["ana"]);
-    expect(d.capacityHours).toBe(1.5 * 6 * 10);
+    expect(d.members.map((m) => m.allocationPct)).toEqual([100, 100]);
+    expect(d.cappedMemberIds).toBeUndefined();
   });
 
-  it("integrantes novos (padrão) entram com o disponível", () => {
+  it("integrante NOVO na herança entra com o disponível", () => {
+    const d = decideSprintCapacity({
+      ...base,
+      activeMemberIds: ["ana", "bia", "caio"],
+      available: new Map([["ana", 50], ["caio", 30]]),
+      own: null,
+      previous: { sprintId: 1, config: prev },
+    });
+    expect(d.members.map((m) => [m.accountId, m.allocationPct])).toEqual([["ana", 100], ["bia", 100], ["caio", 30]]);
+    expect(d.cappedMemberIds).toEqual(["caio"]);
+  });
+
+  it("squad sem configuração anterior (padrão) continua com todos a 100%, sem corte", () => {
     const d = decideSprintCapacity({ ...base, own: null, previous: null });
-    expect(d.members.map((m) => m.allocationPct)).toEqual([50, 100]);
+    expect(d.members.map((m) => m.allocationPct)).toEqual([100, 100]);
   });
 
   it("configuração já gravada não muda sozinha", () => {

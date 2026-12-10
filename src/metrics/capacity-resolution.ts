@@ -12,8 +12,9 @@
  *    d. senão → teamSize da squad × horas padrão × dias (igual a hoje).
  * Nos casos 3a e 3c a configuração é materializada (gravada automaticamente), para congelar o histórico quando
  * a sprint for concluída.
- * Atuação somando as squads (cross-squad-allocation.ts): nos casos 3a e 3c o % de cada integrante é limitado ao
- * disponível dele (100% − o que ele tem nas outras squads no mesmo período). No caso 1 (já gravada), nada muda.
+ * Atuação somando as squads (cross-squad-allocation.ts), opção 1 de 09/12/2026: nada é cortado automaticamente.
+ * Só o integrante NOVO na herança (3a) entra com o disponível (100% − o que ele tem nas outras squads no mesmo
+ * período). Quem passa de 100% é sinalizado no editor; o limite vale ao salvar.
  */
 
 import {
@@ -121,9 +122,13 @@ export function decideSprintCapacity(input: CapacityDecisionInput): CapacityDeci
 
   // 3a. Herança da sprint anterior
   if (input.previous) {
+    // Opção 1 (09/12/2026): quem já estava na squad mantém o % herdado (sem corte automático; acima de 100% só é
+    // sinalizado). Só o integrante NOVO (fora da configuração anterior) entra com o disponível.
+    const before = new Set(input.previous.config.members.map((m) => m.accountId));
+    const newOnly = new Map([...(input.available ?? new Map())].filter(([id]) => !before.has(id)));
     const { members, cappedIds } = capToAvailable(
       inheritSprintCapacity(input.previous.config.members, input.activeMemberIds, input.defaultHoursPerDay),
-      input.available ?? new Map()
+      newOnly
     );
     const materialize: SprintCapacityConfig = {
       version: 2,
@@ -150,17 +155,11 @@ export function decideSprintCapacity(input: CapacityDecisionInput): CapacityDeci
 
   // 3c. Integrantes a 100%
   if (input.activeMemberIds.length > 0) {
-    const { members, cappedIds } = capToAvailable(inheritSprintCapacity(null, input.activeMemberIds, input.defaultHoursPerDay), input.available ?? new Map());
+    // Squad sem configuração anterior: todos a 100%, como antes (sem corte automático; acima de 100% só é sinalizado)
+    const members = inheritSprintCapacity(null, input.activeMemberIds, input.defaultHoursPerDay);
     const materialize: SprintCapacityConfig = { version: 2, source: "padrao", members };
     const { days, manual } = daysOf(undefined);
-    return {
-      ...computeCapacity(members, days),
-      source: "padrao",
-      businessDaysManual: manual,
-      members,
-      materialize,
-      ...(cappedIds.length > 0 ? { cappedMemberIds: cappedIds } : {}),
-    };
+    return { ...computeCapacity(members, days), source: "padrao", businessDaysManual: manual, members, materialize };
   }
 
   // 3d. Sem integrantes: teamSize da squad × horas padrão

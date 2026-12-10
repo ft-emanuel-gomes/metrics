@@ -322,10 +322,10 @@ export async function saveSprintCapacityAdjustment(
     businessDays = d;
   }
   // Limite de 100% somando as squads (dado fresco, sem cache): o % não passa do disponível. Quem já estava acima
-  // (configuração antiga) pode manter ou reduzir o valor gravado, mas não aumentar.
+  // pode manter ou reduzir o valor EM USO (gravado ou herdado), mas não aumentar.
   const elsewhere = await loadElsewhereAllocations(squad, sprint, { fresh: true });
-  const saved = await getSprintCapacityConfig(squad.slug, sprint.id);
-  const savedPct = new Map((saved?.members ?? []).map((m) => [m.accountId, m.allocationPct]));
+  const current = await resolveSprintCapacity(squad, sprint, { materialize: false, crossSquad: false });
+  const savedPct = new Map(current.members.map((m) => [m.accountId, m.allocationPct]));
   const nameOf = new Map(team.members.map((m) => [m.accountId, m.name]));
   for (const m of members) {
     const list = elsewhere.get(m.accountId) ?? [];
