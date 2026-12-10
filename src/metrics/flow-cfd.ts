@@ -139,6 +139,10 @@ export interface CfdDay {
 
 export interface CfdColumnStat {
   column: CfdColumn;
+  /** Cards que entraram no status por dia (no período) */
+  arrivalRate: number;
+  /** Cards que saíram do status por dia (no período) */
+  exitRate: number;
   /** WIP médio diário no status */
   avgWip: number;
   /** Tempo médio no status (dias), pela Lei de Little; null sem vazão */
@@ -207,11 +211,30 @@ export function buildCfd(cards: FlowCard[], startYmd: string, nowMs: number = Da
   }).length;
   const completed = days.length > 0 ? days[days.length - 1].counts["Concluído"] : 0;
   const throughputRate = completed / n;
+  // Entradas e saídas de cada status no período (transições entre faixas; criado direto num status = entrada)
+  const ins = zero();
+  const outs = zero();
+  for (const card of cards) {
+    const createdMs = new Date(card.created).getTime();
+    const initial = cfdColumnOf(card.transitions.length > 0 ? card.transitions[0].fromStatus : card.currentStatus);
+    if (initial && createdMs >= startMs && createdMs <= nowMs) ins[initial] += 1;
+    for (const t of card.transitions) {
+      const ts = new Date(t.timestamp).getTime();
+      if (ts < startMs || ts > nowMs) continue;
+      const from = cfdColumnOf(t.fromStatus);
+      const to = cfdColumnOf(t.toStatus);
+      if (from === to) continue;
+      if (to) ins[to] += 1;
+      if (from) outs[from] += 1;
+    }
+  }
   const wipColumns = CFD_COLUMNS.filter((c) => c !== "Concluído");
   const columns: CfdColumnStat[] = wipColumns.map((column) => {
     const avgWip = days.reduce((s, d) => s + d.counts[column], 0) / n;
     return {
       column,
+      arrivalRate: round2(ins[column] / n),
+      exitRate: round2(outs[column] / n),
       avgWip: round2(avgWip),
       avgDays: throughputRate > 0 ? round2(avgWip / throughputRate) : null,
       current: days.length > 0 ? days[days.length - 1].counts[column] : 0,
