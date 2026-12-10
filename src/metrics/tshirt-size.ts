@@ -147,6 +147,22 @@ export function compareWithHistory(history: { median: Record<TShirtSize, number>
   });
 }
 
+/**
+ * Sprint vigente no histórico (regra de 10/12/2026): a vigente entra na mediana e no P85 junto com as 3 últimas
+ * concluídas, com o que já foi concluído nela, mas SÓ depois de 50% dos dias corridos da sprint (antes disso, a
+ * vazão ainda não reflete o ritmo da squad e puxaria a mediana para baixo).
+ */
+export const CURRENT_SPRINT_MIN_ELAPSED = 0.5;
+
+/** Fração dos dias corridos da sprint já passados (0 a 1). Sem datas válidas: 0. */
+export function sprintElapsed(startDate: string | undefined, endDate: string | undefined, now: Date = new Date()): number {
+  if (!startDate || !endDate) return 0;
+  const s = new Date(startDate).getTime();
+  const e = new Date(endDate).getTime();
+  if (!(e > s)) return 0;
+  return Math.min(1, Math.max(0, (now.getTime() - s) / (e - s)));
+}
+
 /** P85 por sprint de cada tamanho (PERCENTILE.INC + CEILING, mesma regra do P85 do Cycle Time). */
 export function p85Sizes(perSprint: TShirtCounts[]): Record<TShirtSize, number> {
   const p = (s: TShirtSize) => (perSprint.length === 0 ? 0 : calculateP85(perSprint.map((c) => c[s])) ?? 0);

@@ -4,9 +4,20 @@
  * sprint anterior), não só o que sobrou para esta sprint. Regra em src/metrics/tshirt-size.ts.
  */
 import type { SquadConfig } from "@/config/squads";
-import { countSizes, medianSizes, p85Sizes, sizeCards, type SizedCard, type TShirtCounts, type TShirtSize } from "@/metrics/tshirt-size";
+import {
+  CURRENT_SPRINT_MIN_ELAPSED,
+  countSizes,
+  medianSizes,
+  p85Sizes,
+  sizeCards,
+  sprintElapsed,
+  type SizedCard,
+  type TShirtCounts,
+  type TShirtSize,
+} from "@/metrics/tshirt-size";
 import { CANCELED, EXCLUDED, SUBTASK_TYPES, hasCanceledParent, searchAll } from "./jira-burndown";
-import { fetchClosedSprints } from "./jira-sprints";
+import { fetchActiveSprint, fetchClosedSprints } from "./jira-sprints";
+import { fetchLiveSprintMetrics } from "./live-sprint-metrics";
 import { getSprintNamer } from "./sprint-display";
 import { loadRawPeriod } from "./s3-raw-storage";
 import { ensureCanceledSubtasks, ensureCompletedRule, fetchAndSaveSprintPeriod } from "./s3-sync-on-demand";
@@ -30,18 +41,24 @@ export interface CardSizes {
 export const SIZE_HISTORY_SPRINTS = 3;
 
 export interface SizeHistory {
-  /** Sprints usadas, da mais antiga para a mais recente ("Sprint N - RN") */
-  sprints: { id: number; name: string; counts: TShirtCounts }[];
+  /** Sprints usadas, da mais antiga para a mais recente ("Sprint N - RN"); a vigente, quando entra, é a última */
+  sprints: { id: number; name: string; counts: TShirtCounts; current?: boolean }[];
   /** Mediana por sprint de cada tamanho */
   median: Record<TShirtSize, number>;
   /** P85 por sprint de cada tamanho */
   p85: Record<TShirtSize, number>;
+  /**
+   * Sprint vigente: entra no histórico (com o concluído até agora) só depois de 50% dos dias corridos.
+   * included = já está na mediana e no P85; elapsedPct = % dos dias corridos já passados.
+   */
+  current?: { name: string; included: boolean; elapsedPct: number; counts?: TShirtCounts };
 }
 
 /**
  * Histórico por tamanho: cards concluídos nas 3 últimas sprints concluídas da squad, com a MESMA base e as mesmas
  * horas da Vazão por tamanho da Visão Geral (períodos gravados no S3; os que faltarem são buscados no Jira e
- * gravados). Mesmo filtro de tipos da tela. null = squad sem sprint concluída.
+ * gravados), MAIS a sprint vigente depois de 50% dos dias corridos (concluído até agora, regra de 10/12/2026).
+ * Mesmo filtro de tipos da tela. null = squad sem sprint concluída.
  */
 export async function fetchSizeHistory(squad: SquadConfig, typeFilter?: (issueType: string) => boolean): Promise<SizeHistory | null> {
   const closed = (await fetchClosedSprints(squad.boardId, SIZE_HISTORY_SPRINTS))
@@ -63,7 +80,43 @@ export async function fetchSizeHistory(squad: SquadConfig, typeFilter?: (issueTy
       return { id: s.id, name: name(s.name, s.startDate), counts: countSizes(sized) };
     })
   );
-  return { sprints, median: medianSizes(sprints.map((s) => s.counts)), p85: p85Sizes(sprints.map((s) => s.counts)) };
+
+  // Sprint vigente (regra de 10/12/2026): entra com o concluído até agora (Vazão do Computador de Bordo), mas só
+  // depois de 50% dos dias corridos. Falha ao buscar a vigente não derruba o histórico das concluídas.
+  let current: SizeHistory["current"];
+  const all: SizeHistory["sprints"] = [...sprints];
+  try {
+    const active = await fetchActiveSprint(squad.boardId);
+    if (active) {
+      const elapsed = sprintElapsed(active.startDate, active.endDate);
+      const elapsedPct = Math.round(elapsed * 100);
+      const currentName = name(active.name, active.startDate);
+      if (elapsed >= CURRENT_SPRINT_MIN_ELAPSED) {
+        const live = await fetchLiveSprintMetrics(squad, typeFilter);
+        const done = live?.state === "active" ? live.completed ?? [] : [];
+        const counts = (await fetchCardSizes(await withEstimates(done))).counts;
+        all.push({ id: active.id, name: currentName, counts, current: true });
+        current = { name: currentName, included: true, elapsedPct, counts };
+      } else {
+        current = { name: currentName, included: false, elapsedPct };
+      }
+    }
+  } catch (error) {
+    console.error(`[tshirt] Falha ao incluir a sprint vigente no histórico de ${squad.slug}:`, error);
+  }
+
+  return { sprints: all, median: medianSizes(all.map((s) => s.counts)), p85: p85Sizes(all.map((s) => s.counts)), ...(current ? { current } : {}) };
+}
+
+/** Original Estimate dos cards (para o tamanho de camiseta), em lotes de chaves. */
+async function withEstimates(cards: { key: string; issueType: string; summary?: string }[]): Promise<SizingCard[]> {
+  const estimate = new Map<string, number>();
+  const keys = cards.map((c) => c.key);
+  for (let i = 0; i < keys.length; i += KEYS_PER_QUERY) {
+    const rows = await searchAll(`key in (${keys.slice(i, i + KEYS_PER_QUERY).join(",")})`, ["timetracking"], false);
+    for (const r of rows) estimate.set(r.key, (Number((r.fields as { timetracking?: { originalEstimateSeconds?: number } }).timetracking?.originalEstimateSeconds) || 0) / 3600);
+  }
+  return cards.map((c) => ({ key: c.key, estimateHours: estimate.get(c.key) ?? 0, issueType: c.issueType, summary: c.summary }));
 }
 
 export async function fetchCardSizes(cards: SizingCard[]): Promise<CardSizes> {

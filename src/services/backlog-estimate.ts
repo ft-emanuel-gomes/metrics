@@ -23,7 +23,7 @@ import { EXCLUDED, STANDARD_TYPES, SUBTASK_TYPES, CANCELED, hasCanceledParent, s
 import { fetchActiveSprint, fetchNextSprint } from "./jira-sprints";
 import { getSprintNamer } from "./sprint-display";
 import { fetchCardSizes, fetchSizeHistory, type CardSizes } from "./tshirt-sizing";
-import { compareWithHistory, type SizeComparisonRow } from "@/metrics/tshirt-size";
+import { compareWithHistory, type SizeComparisonRow, type TShirtCounts } from "@/metrics/tshirt-size";
 
 /** Status que define o backlog preparado. */
 export const SELECTED_FOR_DEVELOPMENT = "Selected for Development";
@@ -52,7 +52,12 @@ export interface BacklogEstimateResult {
   /** Backlog por tamanho de camiseta (P, M, G, GG), por card */
   sizes: CardSizes;
   /** Histórico (mediana e P85 das 3 últimas sprints concluídas) × backlog da próxima sprint, por tamanho; null = sem histórico */
-  sizeComparison: { sprints: string[]; rows: SizeComparisonRow[] } | null;
+  sizeComparison: {
+    sprints: string[];
+    rows: SizeComparisonRow[];
+    /** Sprint vigente: entra no histórico só depois de 50% dos dias corridos (included) */
+    current?: { name: string; included: boolean; elapsedPct: number; counts?: TShirtCounts };
+  } | null;
   /** Cards sem nenhuma estimativa (card e subtasks): somam 0h */
   unestimatedCards: string[];
   /** Cards em Selected for Development que já estão na sprint vigente: fora do backlog (só informativo) */
@@ -160,7 +165,10 @@ export async function fetchBacklogEstimate(
     onlySelected,
     inBoth,
     sizes,
-    sizeComparison: sizeComparison && sizeHistory ? { sprints: sizeHistory.sprints.map((s) => s.name), rows: sizeComparison } : null,
+    sizeComparison:
+      sizeComparison && sizeHistory
+        ? { sprints: sizeHistory.sprints.map((s) => s.name), rows: sizeComparison, ...(sizeHistory.current ? { current: sizeHistory.current } : {}) }
+        : null,
     unestimatedCards: unestimatedCards.sort((a, b) => a.localeCompare(b, "en", { numeric: true })),
     excludedInActiveSprint: selectedInActive.sort((a, b) => a.localeCompare(b, "en", { numeric: true })),
     asOf: new Date().toISOString(),

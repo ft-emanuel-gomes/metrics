@@ -21,6 +21,8 @@ export interface LiveSprintMetrics {
   throughput: ThroughputPeriodResult;
   flowEfficiency: { efficiency: number | null; issueCount: number };
   asOf: string;
+  /** Cards concluídos que formam a Vazão até agora (chave e tipo), ex.: para o histórico do T-Shirt */
+  completed?: { key: string; issueType: string; summary?: string }[];
 }
 
 interface RawIssue {
@@ -112,6 +114,7 @@ export async function fetchLiveSprintMetrics(
       throughput: calculateThroughput(scoped),
       flowEfficiency: { efficiency: eff.issues.length > 0 ? eff.efficiency : null, issueCount: eff.issues.length },
       asOf: new Date().toISOString(),
+      completed: scoped.map((i) => ({ key: i.key, issueType: i.issueType, summary: i.summary })),
     };
   }
 
@@ -170,5 +173,6 @@ export async function fetchLiveSprintMetrics(
     throughput: calculateThroughput(issues),
     flowEfficiency: { efficiency: eff.issues.length > 0 ? eff.efficiency : null, issueCount: eff.issues.length },
     asOf: new Date().toISOString(),
+    completed: issues.map((i) => ({ key: i.key, issueType: i.issueType, summary: i.summary })),
   };
 }
