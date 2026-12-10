@@ -152,9 +152,20 @@ const READING: Record<SizeReading, { text: string; color: string }> = {
  * Histórico × compromisso (Backlog estimado): mediana e P85 das 3 últimas sprints concluídas × próxima sprint, por
  * tamanho, com a leitura em 3 faixas. Sinaliza antes de o time se comprometer com algo muito fora do que costuma entregar.
  */
-export function SizeComparisonTable({ comparison }: { comparison: { sprints: string[]; rows: SizeComparisonRow[] } }) {
+export function SizeComparisonTable({
+  comparison,
+}: {
+  comparison: {
+    sprints: string[];
+    rows: SizeComparisonRow[];
+    current?: { name: string; included: boolean; elapsedPct: number; counts?: TShirtCounts };
+  };
+}) {
   const flagged = comparison.rows.filter((r) => r.reading !== "dentro");
-  const n = comparison.sprints.length;
+  const cur = comparison.current;
+  // Vigente no histórico (depois de 50% dos dias corridos): "3 últimas sprints + vigente"
+  const closedCount = comparison.sprints.length - (cur?.included ? 1 : 0);
+  const header = cur?.included ? `${closedCount} últimas sprints + vigente` : `${closedCount} últimas sprints`;
   const th = "py-1 pr-2 font-semibold";
   return (
     <div className="mt-4">
@@ -165,7 +176,7 @@ export function SizeComparisonTable({ comparison }: { comparison: { sprints: str
         <thead>
           <tr className="text-left text-[10px] uppercase tracking-wide t-muted">
             <th rowSpan={2} className={`${th} align-bottom`}>Tamanho</th>
-            <th colSpan={2} className={`${th} border-b pb-1`} style={{ borderColor: "var(--ds-color-container-divider-card)" }} title={comparison.sprints.join(", ")}>{n} últimas sprints</th>
+            <th colSpan={2} className={`${th} border-b pb-1`} style={{ borderColor: "var(--ds-color-container-divider-card)" }} title={comparison.sprints.join(", ")}>{header}</th>
             <th rowSpan={2} className={`${th} align-bottom`}>Próxima sprint</th>
             <th rowSpan={2} className="py-1 align-bottom font-semibold">Leitura</th>
           </tr>
@@ -194,8 +205,16 @@ export function SizeComparisonTable({ comparison }: { comparison: { sprints: str
         {flagged.length === 0
           ? `O backlog está dentro do que a squad entregou em ${comparison.sprints.join(", ")}. `
           : ""}
-        Mediana e P85 dos cards concluídos por sprint em {comparison.sprints.join(", ")}. Até a mediana: dentro do histórico. Entre a mediana e o P85: atenção, no limite do que a squad já entregou. Acima do P85: acima do histórico. GG: ideal quebrar antes de entrar na sprint.
+        Mediana e P85 dos cards concluídos por sprint em {comparison.sprints.join(", ")}
+        {cur?.included ? ` (${cur.name} com o concluído até agora)` : ""}. Até a mediana: dentro do histórico. Entre a mediana e o P85: atenção, no limite do que a squad já entregou. Acima do P85: acima do histórico. GG: ideal quebrar antes de entrar na sprint.
       </p>
+      {cur && (
+        <p className="mt-1 text-[11px] leading-relaxed t-muted">
+          {cur.included
+            ? `${cur.name} (vigente, ${cur.elapsedPct}% dos dias): concluído até agora ${TSHIRT_SIZES.map((s) => `${s} ${cur.counts?.[s] ?? 0}`).join(" · ")}.`
+            : `${cur.name} (vigente) entra no histórico a partir de 50% dos dias corridos (hoje ${cur.elapsedPct}%).`}
+        </p>
+      )}
     </div>
   );
 }
