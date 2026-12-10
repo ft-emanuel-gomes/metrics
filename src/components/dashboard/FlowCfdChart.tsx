@@ -99,6 +99,8 @@ export default function FlowCfdChart({
   const selDays = selCols.every((c) => c.avgDays !== null) && selCols.length > 0 ? selCols.reduce((a, c) => a + (c.avgDays ?? 0), 0) : null;
   const selNow = selCols.reduce((a, c) => a + c.current, 0);
   const doneOn = visible.has("Concluído");
+  // Gargalo: status selecionado com MAIOR WIP médio e tempo médio (os dois andam juntos: tempo = WIP ÷ vazão)
+  const bottleneck = selCols.reduce<(typeof selCols)[number] | null>((m, c) => (c.avgWip > 0 && (!m || c.avgWip > m.avgWip) ? c : m), null);
 
   const chip = (active: boolean) =>
     active
@@ -173,11 +175,22 @@ export default function FlowCfdChart({
                   );
                 }}
               />
-              {stack.map((c) =>
-                visible.has(c) ? (
-                  <Area key={c} type="linear" dataKey={c} stackId="cfd" stroke={outline} strokeWidth={1} fill={CFD_COLORS[c]} fillOpacity={0.9} isAnimationActive={false} />
-                ) : null
-              )}
+              {/* Todas as faixas ficam sempre no gráfico, na ordem do quadro; a desmarcada só é ocultada (hide).
+                  Remover e recolocar a faixa fazia o Recharts empilhá-la por último (ex.: In Progress acima do To Do). */}
+              {stack.map((c) => (
+                <Area
+                  key={c}
+                  type="linear"
+                  dataKey={c}
+                  stackId="cfd"
+                  hide={!visible.has(c)}
+                  stroke={outline}
+                  strokeWidth={1}
+                  fill={CFD_COLORS[c]}
+                  fillOpacity={0.9}
+                  isAnimationActive={false}
+                />
+              ))}
               {/* Tendências (tracejadas) com a taxa no fim: chegada no topo; vazão no Concluído */}
               {allOn && (
                 <Line
@@ -282,12 +295,25 @@ export default function FlowCfdChart({
               <td className="px-2 py-1.5 text-right tabular-nums">{(allOn ? s.avgDays : selDays) === null ? "—" : `${fmtN(allOn ? s.avgDays : selDays, 1)}d`}</td>
               <td className="px-3 py-1.5 text-right tabular-nums">{selNow}</td>
             </tr>
-            {selCols.map((c) => (
-              <tr key={c.column} className="border-t" style={{ borderColor: "var(--ds-color-container-divider-card)", color: "var(--ds-color-content-body)" }}>
+            {selCols.map((c) => {
+              const isBottleneck = bottleneck?.column === c.column;
+              return (
+              <tr
+                key={c.column}
+                className="border-t"
+                style={{
+                  borderColor: "var(--ds-color-container-divider-card)",
+                  color: "var(--ds-color-content-body)",
+                  // Gargalo: linha inteira em vermelho bem clarinho (superfície negativa do DS)
+                  background: isBottleneck ? "var(--ds-color-feedback-negative-surface, rgba(235,87,87,0.10))" : undefined,
+                }}
+                title={isBottleneck ? "Gargalo: maior WIP médio e maior tempo médio entre os status selecionados" : undefined}
+              >
                 <td className="px-3 py-1.5">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-sm" style={{ background: CFD_COLORS[c.column], border: `1px solid ${outline}` }} />
                     {c.column}
+                    {isBottleneck && <span className="ds-badge ds-badge-negative ml-1">gargalo</span>}
                   </span>
                 </td>
                 <td className="px-2 py-1.5 text-right tabular-nums">{fmtN(c.arrivalRate)}</td>
@@ -296,7 +322,8 @@ export default function FlowCfdChart({
                 <td className="px-2 py-1.5 text-right tabular-nums">{c.avgDays === null ? "—" : `${fmtN(c.avgDays, 1)}d`}</td>
                 <td className="px-3 py-1.5 text-right tabular-nums">{c.current}</td>
               </tr>
-            ))}
+              );
+            })}
             {doneOn && (
               <tr className="border-t" style={{ borderColor: "var(--ds-color-container-divider-card)", color: "var(--ds-color-content-body)" }}>
                 <td className="px-3 py-1.5">
@@ -316,7 +343,7 @@ export default function FlowCfdChart({
         </table>
       </div>
       <p className="mt-1 text-[10px] t-muted">
-        Entrada/saída = cards que entraram ou saíram do status por dia no período. Tempo médio pela Lei de Little (WIP médio ÷ vazão). Na seleção, a entrada é a do primeiro status e a saída a do último, na ordem do quadro.
+        Em vermelho: o gargalo (maior WIP médio e maior tempo médio entre os status selecionados). Entrada/saída = cards que entraram ou saíram do status por dia no período. Tempo médio pela Lei de Little (WIP médio ÷ vazão). Na seleção, a entrada é a do primeiro status e a saída a do último, na ordem do quadro.
       </p>
     </div>
   );
