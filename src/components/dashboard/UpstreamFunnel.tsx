@@ -182,7 +182,7 @@ export default function UpstreamFunnel({ funnel }: { funnel: FunnelDay[] }) {
           </ul>
         </div>
       )}
-      <p className="mt-2 text-[10px] t-muted">Cada bolinha é um card (mouse mostra, clique abre no Jira). Clique numa etapa para listar os cards. Sem Kaizen e Design.</p>
+      <p className="mt-2 text-[10px] t-muted">Cada bolinha é um card (mouse mostra, clique abre no Jira). Clique numa etapa para listar os cards.</p>
     </div>
   );
 }

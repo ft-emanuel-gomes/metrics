@@ -270,7 +270,7 @@ export default function FlowCfdChart({
               <th className="px-2 py-1.5 text-right font-semibold" title="Cards que saíram por dia">Saída/dia</th>
               <th className="px-2 py-1.5 text-right font-semibold">WIP médio</th>
               <th className="px-2 py-1.5 text-right font-semibold" title="Lei de Little: WIP médio ÷ vazão diária">Tempo médio</th>
-              <th className="px-3 py-1.5 text-right font-semibold">Hoje</th>
+              <th className="px-3 py-1.5 text-right font-semibold" title="Quantidade de itens em cada status hoje">Itens por status</th>
             </tr>
           </thead>
           <tbody>
@@ -316,7 +316,7 @@ export default function FlowCfdChart({
         </table>
       </div>
       <p className="mt-1 text-[10px] t-muted">
-        Entrada/saída = cards que entraram ou saíram do status por dia no período. Tempo médio pela Lei de Little (WIP médio ÷ vazão). Na seleção, a entrada é a do primeiro status e a saída a do último, na ordem do quadro. Cards de todo o projeto, sem Kaizen e Design.
+        Entrada/saída = cards que entraram ou saíram do status por dia no período. Tempo médio pela Lei de Little (WIP médio ÷ vazão). Na seleção, a entrada é a do primeiro status e a saída a do último, na ordem do quadro.
       </p>
     </div>
   );
