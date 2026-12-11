@@ -414,19 +414,23 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
               <KpiCards kpis={data.kpis} squad={slug} availableSprints={availableSprints} isDesignMode={isDesignMode} />
             </div>
 
-            {/* Design Mode: 3 colunas — cada chart abaixo do seu KPI */}
+            {/* Design Mode: Cycle Time e Vazão lado a lado; WIP Aging embaixo, na largura toda (sem quebra de contexto) */}
             {isDesignMode && (
-              <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-                <CycleTimeChart periodMetrics={data.periodMetrics} stakeholderNote={data.stakeholderNote} />
-                <ThroughputDonuts periodMetrics={data.periodMetrics} />
-                {data.wipAging ? (
-                  <WipAgingChart wipAging={data.wipAging} />
-                ) : (
-                  <div className="theme-section flex items-center justify-center">
-                    <p className="text-[11px] t-muted">Nenhum item Design em andamento</p>
-                  </div>
-                )}
-              </div>
+              <>
+                <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <CycleTimeChart periodMetrics={data.periodMetrics} stakeholderNote={data.stakeholderNote} />
+                  <ThroughputDonuts periodMetrics={data.periodMetrics} />
+                </div>
+                <div className="mt-4">
+                  {data.wipAging ? (
+                    <WipAgingChart wipAging={data.wipAging} />
+                  ) : (
+                    <div className="theme-section flex items-center justify-center py-6">
+                      <p className="text-[11px] t-muted">Nenhum item Design em andamento</p>
+                    </div>
+                  )}
+                </div>
+              </>
             )}
 
             {/* Engineering Mode: Visão Geral (sprints fechadas) */}
