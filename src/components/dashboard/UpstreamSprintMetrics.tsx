@@ -3,13 +3,13 @@
  * Big numbers do Upstream (Computador de Bordo, Fluxo = Upstream), no mesmo modelo dos big numbers do Downstream:
  * - Cycle Time P85 do PM: de Business Definition até liberar o card para Refinamento Técnico (cards liberados na sprint).
  * - Vazão: cards liberados para Refinamento Técnico na sprint vigente (base do que entra na sprint seguinte).
- * - Estoque pronto: cards em Selecionado para Desenvolvimento agora e quantas sprints cobrem, pela vazão média do
+ * - Estoque pronto: cards em Selecionado para Desenvolvimento agora e quantas sprints cobrem, pela MEDIANA da vazão do
  *   Downstream: 3 últimas sprints concluídas + a vigente, que entra depois de 50% dos dias (mesma regra do T-Shirt).
  * Regras em src/metrics/upstream-big-numbers.ts.
  */
 import { useCallback, useEffect, useState } from "react";
 import type { UpstreamBigNumbers } from "@/services/upstream-big-numbers";
-import { downstreamAvgThroughput, stockCoverage } from "@/metrics/upstream-big-numbers";
+import { downstreamMedianThroughput, stockCoverage } from "@/metrics/upstream-big-numbers";
 import { useChartTheme } from "@/lib/use-chart-theme";
 import { updatedLabel, useBordoVersion } from "@/lib/use-bordo-refresh";
 import { Card, typeColor } from "./LiveSprintMetrics";
@@ -102,8 +102,8 @@ export default function UpstreamSprintMetrics({ squadSlug, issueType, closedSpri
   const waiting = notStarted || noHandoffs;
   const ref = data.reference;
   const refLine = (text: string) => <p className="text-[11px] t-muted">{ref ? `${ref.name} fechou com ${text}` : ""}</p>;
-  const base = downstreamAvgThroughput(closedSprintThroughput, downstreamCurrent);
-  const coverage = stockCoverage(data.stock, base.avg);
+  const base = downstreamMedianThroughput(closedSprintThroughput, downstreamCurrent);
+  const coverage = stockCoverage(data.stock, base.median);
   const covered = coverage !== null && coverage >= 1;
 
   return (
@@ -155,12 +155,12 @@ export default function UpstreamSprintMetrics({ squadSlug, issueType, closedSpri
               className="text-[11px]"
               style={{ color: "var(--ds-color-content-body)" }}
               title={
-                "Cards em Selecionado para Desenvolvimento agora, comparados com a vazão média do Downstream: 3 últimas sprints concluídas + a vigente, que entra depois de 50% dos dias da sprint" +
+                "Cards em Selecionado para Desenvolvimento agora, comparados com a mediana da vazão do Downstream: 3 últimas sprints concluídas + a vigente, que entra depois de 50% dos dias da sprint" +
                 (downstreamCurrent && !base.includesCurrent ? ` (${downstreamCurrent.name} ainda não passou da metade)` : "")
               }
             >
-              {base.avg !== null
-                ? `Downstream entrega ${fmt1(base.avg)} cards/sprint (${closedSprintThroughput.length} ${closedSprintThroughput.length === 1 ? "concluída" : "concluídas"}${base.includesCurrent ? " + vigente" : ""})`
+              {base.median !== null
+                ? `Downstream entrega ${fmt1(base.median)} cards/sprint, mediana (${closedSprintThroughput.length} ${closedSprintThroughput.length === 1 ? "concluída" : "concluídas"}${base.includesCurrent ? " + vigente" : ""})`
                 : "Em Selecionado para Desenvolvimento"}
             </span>
           </div>

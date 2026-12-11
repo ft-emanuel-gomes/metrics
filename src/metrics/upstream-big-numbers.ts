@@ -11,10 +11,11 @@
  * - Vazão = cards liberados dentro da janela da sprint (mesma janela da Vazão do Downstream). Cycle Time = os mesmos
  *   cards; dias corridos, mínimo de 1 dia; P85 = PERCENTILE.INC + CEILING.
  * - Estoque pronto = cards em Selecionado para Desenvolvimento no instante (base da próxima sprint). Cobertura pela
- *   vazão média do Downstream: 3 últimas concluídas + vigente após 50% dos dias (downstreamAvgThroughput).
+ *   MEDIANA da vazão do Downstream: 3 últimas concluídas + vigente após 50% dos dias (downstreamMedianThroughput).
  */
 import { calculateP85 } from "./percentile";
 import { CURRENT_SPRINT_MIN_ELAPSED, sprintElapsed } from "./tshirt-size";
+import { median } from "./arrival-throughput";
 import { CFD_COLUMNS, cfdColumnOf, statusAt, type FlowCard } from "./flow-cfd";
 
 const DAY_MS = 86_400_000;
@@ -105,23 +106,23 @@ export function readyStockAt(cards: FlowCard[], ms: number): number {
 }
 
 /**
- * Vazão média do Downstream por sprint, base da cobertura do Estoque pronto. Regra de 11/12/2026 (mesma do T-Shirt):
- * 3 últimas sprints concluídas + a VIGENTE, que só entra depois de passar de 50% dos dias corridos dela
- * (antes disso, a vazão parcial puxaria a média para baixo).
+ * Vazão do Downstream por sprint (MEDIANA, padrão do app: uma sprint fora da curva não distorce), base da cobertura
+ * do Estoque pronto. Regra de 11/12/2026 (mesma do T-Shirt): 3 últimas sprints concluídas + a VIGENTE, que só entra
+ * depois de passar de 50% dos dias corridos dela (antes disso, a vazão parcial puxaria o valor para baixo).
  */
-export function downstreamAvgThroughput(
+export function downstreamMedianThroughput(
   closed: number[],
   current: { throughput: number; startDate: string; endDate: string } | null,
   now: Date = new Date()
-): { avg: number | null; count: number; includesCurrent: boolean } {
+): { median: number | null; count: number; includesCurrent: boolean } {
   const includesCurrent = current !== null && sprintElapsed(current.startDate, current.endDate, now) >= CURRENT_SPRINT_MIN_ELAPSED;
   const values = includesCurrent && current ? [...closed, current.throughput] : closed;
-  if (values.length === 0) return { avg: null, count: 0, includesCurrent: false };
-  return { avg: values.reduce((a, b) => a + b, 0) / values.length, count: values.length, includesCurrent };
+  if (values.length === 0) return { median: null, count: 0, includesCurrent: false };
+  return { median: median(values), count: values.length, includesCurrent };
 }
 
-/** Quantas sprints o estoque cobre, pela vazão média do Downstream; null sem vazão de referência */
-export function stockCoverage(stock: number, avgSprintThroughput: number | null | undefined): number | null {
-  if (!avgSprintThroughput || avgSprintThroughput <= 0) return null;
-  return Math.round((stock / avgSprintThroughput) * 10) / 10;
+/** Quantas sprints o estoque cobre, pela mediana da vazão do Downstream; null sem vazão de referência */
+export function stockCoverage(stock: number, sprintThroughput: number | null | undefined): number | null {
+  if (!sprintThroughput || sprintThroughput <= 0) return null;
+  return Math.round((stock / sprintThroughput) * 10) / 10;
 }
