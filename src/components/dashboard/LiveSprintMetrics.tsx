@@ -22,7 +22,7 @@ function fmtDayMonth(iso: string): string {
 }
 
 // Cores dos tipos de item (mesmas da Vazão por tipo, alinhadas aos ícones do Jira)
-function typeColor(t: ChartTheme, type: string): string {
+export function typeColor(t: ChartTheme, type: string): string {
   const c = t.issueType;
   const map: Record<string, string> = {
     História: c.story, Historia: c.story, Story: c.story, Kaizen: c.kaizen, Task: c.task,
@@ -31,7 +31,8 @@ function typeColor(t: ChartTheme, type: string): string {
   return map[type] || t.muted;
 }
 
-function Card({ title, value, unit, children, waiting }: { title: string; value?: string; unit?: string; children?: React.ReactNode; waiting?: string }) {
+/** Card de big number do Computador de Bordo (mesmo modelo no Downstream e no Upstream) */
+export function Card({ title, value, unit, children, waiting }: { title: string; value?: string; unit?: string; children?: React.ReactNode; waiting?: string }) {
   return (
     <div className="theme-section flex min-h-[150px] flex-col">
       <p className="text-[11px] font-bold uppercase tracking-wide t-secondary">{title}</p>

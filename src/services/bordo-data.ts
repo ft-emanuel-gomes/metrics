@@ -10,6 +10,7 @@ import { fetchSprintCapacity } from "./sprint-capacity";
 import { fetchArrivalThroughputInputs } from "./arrival-throughput";
 import { fetchUpstreamWip } from "./upstream-wip";
 import { fetchFlow, type FlowPeriod } from "./flow-cfd";
+import { fetchUpstreamBigNumbers } from "./upstream-big-numbers";
 import { getReleaseProgress, listReleaseOptions } from "./release-progress";
 import { fetchSprintBurndown, type BurndownMode } from "./jira-burndown";
 import { getSprintNamer } from "./sprint-display";
@@ -29,6 +30,12 @@ export function bordoExecutive(squad: SquadConfig, types: string[] | undefined, 
 export function bordoLive(squad: SquadConfig, types: string[] | undefined, o: Opt = {}) {
   const t = withDefault(types);
   return bordoCached(squad.slug, "live", [typesKey(t)], () => fetchLiveSprintMetrics(squad, filterOf(t)), o);
+}
+
+/** Big numbers do Upstream (ciclo do PM: Business Definition até a liberação para Refinamento Técnico) */
+export function bordoUpstreamLive(squad: SquadConfig, types: string[] | undefined, o: Opt = {}) {
+  const t = withDefault(types);
+  return bordoCached(squad.slug, "upstream-live", [typesKey(t)], () => fetchUpstreamBigNumbers(squad, filterOf(t)), o);
 }
 
 export function bordoCapacity(squad: SquadConfig, types: string[] | undefined, o: Opt = {}) {

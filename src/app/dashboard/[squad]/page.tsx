@@ -43,6 +43,7 @@ import EvolutionTable from "@/components/dashboard/EvolutionTable";
 import InsightsGrid from "@/components/dashboard/InsightsGrid";
 import QualitySpilloverCard from "@/components/dashboard/QualitySpilloverCard";
 import PeriodSelector, { type BordoFlow } from "@/components/dashboard/PeriodSelector";
+import UpstreamSprintMetrics from "@/components/dashboard/UpstreamSprintMetrics";
 import ExportButton from "@/components/dashboard/ExportButton";
 import AdminDashboardMenu from "@/components/dashboard/AdminDashboardMenu";
 import ThemeToggle from "@/components/ui/ThemeToggle";
@@ -266,6 +267,8 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   }
   const allIssueTypes = ["História", "Bug", "Tech Debt", "Task", "Kaizen", "Spike"];
   const issueTypeParam = issueTypeFilter.length > 0 ? issueTypeFilter.join(",") : undefined;
+  // Vazão do Downstream nas sprints concluídas da tela (3 últimas por padrão): base da cobertura do Estoque pronto do Upstream
+  const closedSprintThroughput = data.periodMetrics.filter((p) => p.period.id !== undefined).map((p) => p.throughput.total);
   // Referência do Computador de Bordo: última sprint fechada
   const lastClosed = data.periodMetrics[data.periodMetrics.length - 1];
   const liveReference = lastClosed
@@ -338,7 +341,15 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
               </div>
             ) : bordoFlow === "upstream" ? (
               <>
-                {/* Upstream: preparação e entrada de trabalho */}
+                {/* Upstream: preparação e entrada de trabalho. Big numbers do ciclo do PM no topo (mesmo modelo do Downstream) */}
+                <div className="mt-4">
+                  <UpstreamSprintMetrics
+                    squadSlug={slug}
+                    issueType={issueTypeParam}
+                    avgSprintThroughput={closedSprintThroughput.length > 0 ? closedSprintThroughput.reduce((a, b) => a + b, 0) / closedSprintThroughput.length : null}
+                    avgSprintCount={closedSprintThroughput.length}
+                  />
+                </div>
                 <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <UpstreamWipCard squadSlug={slug} issueType={issueTypeParam} percentiles={data.percentiles} />
                   <ArrivalThroughputChart

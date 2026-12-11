@@ -16,6 +16,7 @@ import {
   bordoLive,
   bordoReleaseProgress,
   bordoUpstream,
+  bordoUpstreamLive,
 } from "./bordo-data";
 import { ensureWipAndR2 } from "./s3-sync-on-demand";
 import { DEFAULT_ISSUE_TYPES } from "./dashboard-data";
@@ -47,6 +48,7 @@ export async function refreshBordoSquad(squad: SquadConfig): Promise<void> {
     () => bordoArrival(squad, types, { refresh: true }),
     () => bordoUpstream(squad, types, { refresh: true }),
     () => bordoFlow(squad, types, "sprints", { refresh: true }),
+    () => bordoUpstreamLive(squad, types, { refresh: true }),
     () => bordoReleaseProgress(squad, { refresh: true }),
   ];
   const errors: string[] = [];

@@ -41,7 +41,8 @@ interface CachedFlow {
 
 const quote = (s: string) => `"${s.replace(/"/g, '\\"')}"`;
 
-async function loadFlow(squad: SquadConfig): Promise<CachedFlow> {
+/** Cards do fluxo do projeto (com changelog), em cache de 10 min. Também usados pelos big numbers do Upstream. */
+export async function loadFlow(squad: SquadConfig): Promise<CachedFlow> {
   const cache = getCacheManager();
   const key = `flow-cfd:${squad.project}`;
   const hit = cache.get<CachedFlow>(key);
