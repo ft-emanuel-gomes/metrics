@@ -46,6 +46,16 @@ describe("CFD e Funil do Upstream (regra de 10/12/2026)", () => {
     expect(cfd.summary.completed).toBe(1);
   });
 
+  it("tempo médio do status = WIP médio ÷ saída diária do PRÓPRIO status (regra de 11/12/2026)", () => {
+    const cfd = buildCfd([A, B, OLD_DONE], "2026-12-01", NOW);
+    const col = (name: string) => cfd.summary.columns.find((c) => c.column === name)!;
+    // Business Definition: 1 card só no dia 02 → WIP médio 1/5 = 0,2; 1 saída em 5 dias = 0,2/dia → 1 dia
+    expect(col("Business Definition")).toMatchObject({ avgWip: 0.2, exitRate: 0.2, avgDays: 1 });
+    // In Progress: entrou no dia 05 e não saiu → sem saída no período = sem tempo médio
+    expect(col("In Progress").exitRate).toBe(0);
+    expect(col("In Progress").avgDays).toBeNull();
+  });
+
   it("funil do dia: diferença, avanço, entrada do Backlog e movidos para Selecionado", () => {
     const d2 = buildFunnelDay([A], "2026-12-02", NOW);
     expect(d2.enteredFromBacklog).toBe(1);

@@ -31,7 +31,16 @@ interface PeriodSelectorProps {
   currentIssueTypes?: string[];
   /** false = esconde o filtro de Sprints/Meses (ex.: Computador de Bordo, sempre a sprint vigente) */
   showPeriod?: boolean;
+  /** Filtro "Fluxo" do Computador de Bordo (antes do Tipo): Upstream ou Downstream. Sem valor = filtro oculto. */
+  flow?: BordoFlow;
 }
+
+export type BordoFlow = "upstream" | "downstream";
+
+const FLOW_OPTIONS: { value: BordoFlow; label: string; short: string }[] = [
+  { value: "upstream", label: "Upstream - Preparação e entrada de trabalho", short: "Upstream" },
+  { value: "downstream", label: "Downstream - Execução e entrega de trabalho", short: "Downstream" },
+];
 
 const TZ = "America/Sao_Paulo";
 
@@ -64,13 +73,15 @@ export default function PeriodSelector({
   availableIssueTypes = [],
   currentIssueTypes = [],
   showPeriod = true,
+  flow,
 }: PeriodSelectorProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
 
-  function apply(changes: { sprints?: number[]; months?: string[]; types?: string[] }) {
+  function apply(changes: { sprints?: number[]; months?: string[]; types?: string[]; flow?: BordoFlow }) {
     const params = new URLSearchParams(searchParams.toString());
+    if (changes.flow) params.set("fluxo", changes.flow);
     if (changes.sprints) {
       if (changes.sprints.length > 0) params.set("sprints", changes.sprints.join(","));
       else params.delete("sprints");
@@ -113,6 +124,20 @@ export default function PeriodSelector({
 
   return (
     <div className={`flex flex-wrap items-center gap-2 ${isPending ? "opacity-60" : ""}`}>
+      {flow && (
+        <FilterDropdown
+          label="Fluxo"
+          summary={FLOW_OPTIONS.find((o) => o.value === flow)?.short ?? "Downstream"}
+          groups={[{ id: "flow", options: FLOW_OPTIONS.map((o) => ({ value: o.value, label: o.label })) }]}
+          selected={[flow]}
+          onApply={(values) => {
+            const next = values[0] as BordoFlow | undefined;
+            if (next && next !== flow) apply({ flow: next });
+          }}
+          disabled={isPending}
+          single
+        />
+      )}
       {!showPeriod ? null : methodology === "sprint" ? (
         <FilterDropdown
           label="Sprints"

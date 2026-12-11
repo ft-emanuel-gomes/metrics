@@ -7,7 +7,8 @@
  * - Cards: todos os do projeto (mesmo fora de sprint), sem Kaizen e Design, com o filtro de Tipos; cancelados fora.
  *   Backlog e Lista de Pendências não são faixa. Concluído acumula só o que foi concluído DENTRO do período.
  * - Resumo: taxa de chegada (entradas no fluxo/dia), vazão (concluídos/dia), WIP médio diário e tempo médio por
- *   status pela Lei de Little (WIP médio do status ÷ vazão diária).
+ *   status pela Lei de Little (WIP médio do status ÷ saída diária do próprio status). No sistema todo, o tempo médio
+ *   usa a vazão (concluídos/dia).
  *
  * Funil (Business Definition → Refinamento de Negócio → Refinamento Técnico; saída = Selecionado para Desenvolvimento):
  * - Quantidade em cada etapa no fim do dia e a diferença em relação ao dia anterior.
@@ -145,7 +146,7 @@ export interface CfdColumnStat {
   exitRate: number;
   /** WIP médio diário no status */
   avgWip: number;
-  /** Tempo médio no status (dias), pela Lei de Little; null sem vazão */
+  /** Tempo médio no status (dias), Lei de Little: WIP médio ÷ saída diária do status; null sem saída no período */
   avgDays: number | null;
   /** Quantidade no último dia */
   current: number;
@@ -231,12 +232,14 @@ export function buildCfd(cards: FlowCard[], startYmd: string, nowMs: number = Da
   const wipColumns = CFD_COLUMNS.filter((c) => c !== "Concluído");
   const columns: CfdColumnStat[] = wipColumns.map((column) => {
     const avgWip = days.reduce((s, d) => s + d.counts[column], 0) / n;
+    const exitRate = outs[column] / n;
     return {
       column,
       arrivalRate: round2(ins[column] / n),
-      exitRate: round2(outs[column] / n),
+      exitRate: round2(exitRate),
       avgWip: round2(avgWip),
-      avgDays: throughputRate > 0 ? round2(avgWip / throughputRate) : null,
+      // Lei de Little por status: WIP médio do status ÷ saída diária do PRÓPRIO status (regra de 11/12/2026)
+      avgDays: exitRate > 0 ? round2(avgWip / exitRate) : null,
       current: days.length > 0 ? days[days.length - 1].counts[column] : 0,
     };
   });

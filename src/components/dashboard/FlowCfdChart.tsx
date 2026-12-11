@@ -6,7 +6,7 @@
  * atalhos Todos / Upstream / Downstream), zoom de clicar e arrastar nos dias e período. O resumo abaixo acompanha
  * os status selecionados. Regras em src/metrics/flow-cfd.ts.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useChartTheme } from "@/lib/use-chart-theme";
 import { CFD_COLUMNS, FUNNEL_EXIT, FUNNEL_STAGES, type CfdColumn, type CfdResult } from "@/metrics/flow-cfd";
@@ -28,6 +28,9 @@ export const CFD_COLORS: Record<CfdColumn, string> = {
 };
 
 const UPSTREAM: CfdColumn[] = [...FUNNEL_STAGES, FUNNEL_EXIT];
+const DOWNSTREAM: CfdColumn[] = CFD_COLUMNS.filter((c) => !UPSTREAM.includes(c));
+const colsOf = (flow?: "upstream" | "downstream"): CfdColumn[] =>
+  flow === "upstream" ? UPSTREAM : flow === "downstream" ? DOWNSTREAM : [...CFD_COLUMNS];
 const PERIODS: { id: string; label: string }[] = [
   { id: "sprints", label: "3 sprints + vigente" },
   { id: "30", label: "30 dias" },
@@ -45,6 +48,7 @@ export default function FlowCfdChart({
   onPeriod,
   loading,
   updated,
+  initialFlow,
 }: {
   cfd: CfdResult;
   period: string;
@@ -53,9 +57,15 @@ export default function FlowCfdChart({
   loading: boolean;
   /** "Atualizado às HH:MM" (cache do Computador de Bordo) */
   updated?: string;
+  /** Seleção inicial dos status: "upstream" ou "downstream" (filtro Fluxo do Computador de Bordo) */
+  initialFlow?: "upstream" | "downstream";
 }) {
   const t = useChartTheme();
-  const [visible, setVisible] = useState<Set<CfdColumn>>(new Set(CFD_COLUMNS));
+  // Filtro "Fluxo" do Computador de Bordo define a seleção inicial (Upstream ou Downstream); sem ele, todos os status
+  const [visible, setVisible] = useState<Set<CfdColumn>>(() => new Set(colsOf(initialFlow)));
+  useEffect(() => {
+    setVisible(new Set(colsOf(initialFlow)));
+  }, [initialFlow]);
   const [zoom, setZoom] = useState<[number, number] | null>(null);
   const [sel, setSel] = useState<{ a: string; b?: string } | null>(null);
   const s = cfd.summary;
@@ -102,15 +112,18 @@ export default function FlowCfdChart({
   const selDays = selCols.every((c) => c.avgDays !== null) && selCols.length > 0 ? selCols.reduce((a, c) => a + (c.avgDays ?? 0), 0) : null;
   const selNow = selCols.reduce((a, c) => a + c.current, 0);
   const doneOn = visible.has("Concluído");
-  // Gargalo: status selecionado com MAIOR WIP médio e tempo médio (os dois andam juntos: tempo = WIP ÷ vazão)
-  const bottleneck = selCols.reduce<(typeof selCols)[number] | null>((m, c) => (c.avgWip > 0 && (!m || c.avgWip > m.avgWip) ? c : m), null);
+  // Gargalo: status selecionado com o MAIOR tempo médio (WIP médio ÷ saída do próprio status); empate = maior WIP médio
+  const bottleneck = selCols.reduce<(typeof selCols)[number] | null>((m, c) => {
+    if (c.avgDays === null || c.avgDays <= 0) return m;
+    if (!m || m.avgDays === null || c.avgDays > m.avgDays || (c.avgDays === m.avgDays && c.avgWip > m.avgWip)) return c;
+    return m;
+  }, null);
 
   const chip = (active: boolean) =>
     active
       ? { background: "var(--tab-active-bg)", color: "var(--tab-active-text)" }
       : { background: "var(--ds-color-feedback-neutral-surface)", color: "var(--ds-color-content-title)" };
   const sameSet = (cols: CfdColumn[]) => cols.length === visible.size && cols.every((c) => visible.has(c));
-  const downstream = CFD_COLUMNS.filter((c) => !UPSTREAM.includes(c));
 
   return (
     <div className="theme-section flex flex-col">
@@ -244,7 +257,7 @@ export default function FlowCfdChart({
             {[
               { l: "Todos", cols: [...CFD_COLUMNS] },
               { l: "Upstream", cols: UPSTREAM },
-              { l: "Downstream", cols: downstream },
+              { l: "Downstream", cols: DOWNSTREAM },
             ].map((p) => (
               <button key={p.l} type="button" onClick={() => preset(p.cols)} className="rounded-full px-2.5 py-0.5 text-[10px] font-semibold" style={chip(sameSet(p.cols))}>
                 {p.l}
@@ -285,7 +298,7 @@ export default function FlowCfdChart({
               <th className="px-2 py-1.5 text-right font-semibold" title="Cards que entraram por dia">Entrada/dia</th>
               <th className="px-2 py-1.5 text-right font-semibold" title="Cards que saíram por dia">Saída/dia</th>
               <th className="px-2 py-1.5 text-right font-semibold">WIP médio</th>
-              <th className="px-2 py-1.5 text-right font-semibold" title="Lei de Little: WIP médio ÷ vazão diária">Tempo médio</th>
+              <th className="px-2 py-1.5 text-right font-semibold" title="Lei de Little: WIP médio ÷ saída diária do próprio status">Tempo médio</th>
               <th className="px-3 py-1.5 text-right font-semibold" title="Quantidade de itens em cada status hoje">Itens por status</th>
             </tr>
           </thead>
@@ -310,7 +323,7 @@ export default function FlowCfdChart({
                   // Gargalo: linha inteira em vermelho bem clarinho (superfície negativa do DS)
                   background: isBottleneck ? "var(--ds-color-feedback-negative-surface, rgba(235,87,87,0.10))" : undefined,
                 }}
-                title={isBottleneck ? "Gargalo: maior WIP médio e maior tempo médio entre os status selecionados" : undefined}
+                title={isBottleneck ? "Gargalo: maior tempo médio entre os status selecionados" : undefined}
               >
                 <td className="px-3 py-1.5">
                   <span className="inline-flex items-center gap-1.5">
@@ -346,7 +359,7 @@ export default function FlowCfdChart({
         </table>
       </div>
       <p className="mt-1 text-[10px] t-muted">
-        Em vermelho: o gargalo (maior WIP médio e maior tempo médio entre os status selecionados). Entrada/saída = cards que entraram ou saíram do status por dia no período. Tempo médio pela Lei de Little (WIP médio ÷ vazão). Na seleção, a entrada é a do primeiro status e a saída a do último, na ordem do quadro.
+        Em vermelho: o gargalo (maior tempo médio entre os status selecionados). Entrada/saída = cards que entraram ou saíram do status por dia no período. Tempo médio pela Lei de Little: WIP médio do status ÷ saída/dia do próprio status (sem saída no período = —). Na seleção, a entrada é a do primeiro status, a saída a do último (ordem do quadro) e o tempo médio é a soma dos tempos dos status.
       </p>
     </div>
   );

@@ -9,6 +9,18 @@
 import { useMemo, useState } from "react";
 import type { FunnelDay } from "@/metrics/flow-cfd";
 import { CFD_COLORS } from "./FlowCfdChart";
+import { useChartTheme } from "@/lib/use-chart-theme";
+
+/**
+ * Modo escuro: a rampa clara do CFD (lilás quase branco) some no fundo escuro e não dá contraste com o texto.
+ * Usa a parte escura da mesma rampa roxa do DS (primary-3 a 6), do topo do funil para a saída, com texto branco.
+ */
+const DARK_FILL: Record<string, string> = {
+  "Business Definition": "var(--ds-color-primary-3, #230f59)",
+  "Refinamento de Negócio": "var(--ds-color-primary-4, #321a78)",
+  "Refinamento Técnico": "var(--ds-color-primary-5, #482aa4)",
+  "Selecionado para Desenvolvimento": "var(--ds-color-primary-6, #6540df)",
+};
 
 const JIRA = "https://montebravo.atlassian.net/browse/";
 const MAX_DOTS = 24;
@@ -16,12 +28,18 @@ const SHAPE = [1, 0.84, 0.7, 0.58]; // largura máxima de cada etapa (fração),
 
 const fmtDay = (ymd: string) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}`;
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`);
-const deltaColor = (n: number) =>
-  n > 0 ? "var(--ds-color-content-positive)" : n < 0 ? "var(--ds-color-content-negative)" : "var(--ds-color-content-subdued)";
+/** Cor do saldo; no escuro, dentro da etapa roxa, tons claros para manter o contraste */
+const deltaColor = (n: number, onDarkFill = false) => {
+  if (onDarkFill) return n > 0 ? "var(--ds-color-brand-green-9, #a3d988)" : n < 0 ? "#ffb4b4" : "rgba(255,255,255,0.75)";
+  return n > 0 ? "var(--ds-color-content-positive)" : n < 0 ? "var(--ds-color-content-negative)" : "var(--ds-color-content-subdued)";
+};
 
 export default function UpstreamFunnel({ funnel }: { funnel: FunnelDay[] }) {
   const [dayIdx, setDayIdx] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
+  const dark = useChartTheme().mode !== "light";
+  const fill = (stage: string) => (dark ? DARK_FILL[stage] : CFD_COLORS[stage as keyof typeof CFD_COLORS]);
+  const ink = dark ? "#ffffff" : "var(--ds-color-content-title)";
   const day = funnel[dayIdx];
   const prevLabel = funnel[dayIdx + 1] ? fmtDay(funnel[dayIdx + 1].date) : "dia anterior";
 
@@ -94,16 +112,16 @@ export default function UpstreamFunnel({ funnel }: { funnel: FunnelDay[] }) {
                   style={{
                     width,
                     minWidth: 220,
-                    background: CFD_COLORS[b.stage],
+                    background: fill(b.stage),
                     // Etapas em trapézio; a saída (Selecionado) é um bloco reto, como o "balde" do compromisso
                     clipPath: b.exit ? undefined : "polygon(0 0, 100% 0, 93% 100%, 7% 100%)",
                     borderRadius: b.exit ? 10 : 0,
                     outline: active ? "2px solid var(--ds-color-content-primary)" : undefined,
-                    color: "var(--ds-color-content-title)",
+                    color: ink,
                   }}
                 >
                   <span className="max-w-full truncate text-[11px] font-semibold" title={`Ontem ${b.previous} → hoje ${b.count}: entraram ${b.entered}, saíram ${b.left}`}>
-                    {b.stage} · {b.count} <span style={{ color: deltaColor(b.delta) }}>(saldo {signed(b.delta)})</span>
+                    {b.stage} · {b.count} <span style={{ color: deltaColor(b.delta, dark) }}>(saldo {signed(b.delta)})</span>
                   </span>
                   {dots.length > 0 && (
                     <span className="flex max-w-full flex-wrap justify-center gap-[3px]">
@@ -116,7 +134,11 @@ export default function UpstreamFunnel({ funnel }: { funnel: FunnelDay[] }) {
                           onClick={(e) => e.stopPropagation()}
                           title={`${c.key} · ${c.summary}`}
                           className="block h-2.5 w-2.5 rounded-full border-2 transition-transform hover:scale-125"
-                          style={{ borderColor: "var(--ds-color-content-title)", background: "var(--ds-color-container-card-surface, #fff)" }}
+                          style={
+                            dark
+                              ? { borderColor: "#ffffff", background: "rgba(255,255,255,0.85)" }
+                              : { borderColor: "var(--ds-color-content-title)", background: "var(--ds-color-container-card-surface, #fff)" }
+                          }
                         />
                       ))}
                       {b.cards.length > MAX_DOTS && <span className="text-[10px] font-semibold">+{b.cards.length - MAX_DOTS}</span>}
@@ -149,7 +171,7 @@ export default function UpstreamFunnel({ funnel }: { funnel: FunnelDay[] }) {
               <li key={b.stage}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex min-w-0 items-center gap-1.5 font-semibold" style={{ color: "var(--ds-color-content-title)" }}>
-                    <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: CFD_COLORS[b.stage] }} />
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: fill(b.stage), border: dark ? "1px solid var(--ds-color-primary-7, #846dfe)" : undefined }} />
                     <span className="truncate" title={b.stage}>{short(b.stage)}</span>
                   </span>
                   <span className="shrink-0 tabular-nums">

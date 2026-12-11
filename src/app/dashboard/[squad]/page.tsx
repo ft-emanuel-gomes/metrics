@@ -42,7 +42,7 @@ import ForecastCards from "@/components/dashboard/ForecastCards";
 import EvolutionTable from "@/components/dashboard/EvolutionTable";
 import InsightsGrid from "@/components/dashboard/InsightsGrid";
 import QualitySpilloverCard from "@/components/dashboard/QualitySpilloverCard";
-import PeriodSelector from "@/components/dashboard/PeriodSelector";
+import PeriodSelector, { type BordoFlow } from "@/components/dashboard/PeriodSelector";
 import ExportButton from "@/components/dashboard/ExportButton";
 import AdminDashboardMenu from "@/components/dashboard/AdminDashboardMenu";
 import ThemeToggle from "@/components/ui/ThemeToggle";
@@ -55,7 +55,7 @@ export const dynamic = "force-dynamic";
 
 interface PageProps {
   params: Promise<{ squad: string }>;
-  searchParams: Promise<{ sprints?: string; months?: string; startDate?: string; endDate?: string; issueType?: string; view?: string }>;
+  searchParams: Promise<{ sprints?: string; months?: string; startDate?: string; endDate?: string; issueType?: string; view?: string; fluxo?: string }>;
 }
 
 export default async function DashboardPage({ params, searchParams }: PageProps) {
@@ -98,6 +98,12 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   const isDesignMode = issueTypeFilter.length === 1 && issueTypeFilter[0] === "Design";
   // Computador de Bordo (?view=bordo): sprint vigente em tempo real, só Engenharia
   const isBordo = resolvedSearch.view === "bordo" && !isDesignMode;
+  // Resumo Executivo (?view=resumo): resumo da sprint vigente, Features priorizadas e Progresso da Release (tempo real)
+  const isResumo = resolvedSearch.view === "resumo" && !isDesignMode;
+  // Visões da sprint vigente (sem filtro de período)
+  const isLive = isBordo || isResumo;
+  // Filtro "Fluxo" do Computador de Bordo: Downstream (execução e entrega) é o padrão; Upstream = preparação e entrada
+  const bordoFlow: BordoFlow = resolvedSearch.fluxo === "upstream" ? "upstream" : "downstream";
   // Apuração (?view=apuracao): consolidado da release encerrada; não precisa montar a Visão Geral
   if (resolvedSearch.view === "apuracao") {
     return (
@@ -130,7 +136,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   } catch (error) {
     if (error instanceof NoClosedSprintsError && squad.methodology === "sprint" && (await fetchOpenSprints(squad.boardId).catch(() => ({ active: null }))).active) {
       // Regra: com sprint vigente, o Computador de Bordo já funciona (tempo real); a Visão Geral volta após a 1ª sprint concluída
-      if (!isBordo) redirect(`/dashboard/${encodeURIComponent(slug)}?view=bordo`);
+      if (!isLive) redirect(`/dashboard/${encodeURIComponent(slug)}?view=bordo`);
       const { wipRaw, r2Raw } = await ensureWipAndR2(squad);
       data = buildDashboardFromRaw(squad, [], wipRaw, r2Raw, issueTypeFilter);
       noClosedSprints = true;
@@ -243,7 +249,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
 
   // Tipos de issue disponíveis (sem Design — Design só via submenu Design da sidebar)
   // Calendário da Release (Visão Geral): estado ATUAL das sprints direto no Jira (início/conclusão feitos entre dois Updates)
-  if (!isBordo && data.releaseCalendar && squad.methodology === "sprint") {
+  if (!isLive && data.releaseCalendar && squad.methodology === "sprint") {
     const live = await refreshReleaseSprints(squad, data.releaseCalendar);
     if (live && (live.length > 0 || data.releaseCalendar.sprints.length === 0)) {
       data.releaseCalendar = { ...data.releaseCalendar, sprints: live };
@@ -251,7 +257,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   }
   // Cycle Time de correção de bugs e sub-bugs (Visão Geral; changelogs reais, cache de 1h); falha não derruba o dashboard
   let bugCycleTimes: BugCycleTimePeriod[] = [];
-  if (!isBordo) {
+  if (!isLive) {
     try {
       bugCycleTimes = await fetchBugCycleTimes(data.bugsQuality);
     } catch {
@@ -293,11 +299,11 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
         {/* Espaçamento padrão de 16px entre blocos (título, abas, filtros, conteúdo), o mesmo gap-4 dos cards.
             Textos de apoio (período apurado, última atualização) ficam a 8px do bloco a que pertencem. */}
         <div className="mt-4 flex">
-          <SquadViewTabs squadSlug={slug} active={isDesignMode ? "design" : isBordo ? "bordo" : "overview"} sprints={resolvedSearch.sprints} months={resolvedSearch.months} onlyBordo={noClosedSprints} showApuracao={showApuracao} />
+          <SquadViewTabs squadSlug={slug} active={isDesignMode ? "design" : isBordo ? "bordo" : isResumo ? "resumo" : "overview"} sprints={resolvedSearch.sprints} months={resolvedSearch.months} onlyBordo={noClosedSprints} showApuracao={showApuracao} />
         </div>
-        {(!isBordo || noClosedSprints) && (
+        {(!isLive || noClosedSprints) && (
         <div className="mt-4">
-          {!isBordo && <p className="text-xs" style={{ color: "var(--text-secondary)" }}>{periodDates}</p>}
+          {!isLive && <p className="text-xs" style={{ color: "var(--text-secondary)" }}>{periodDates}</p>}
           {noClosedSprints && (
             <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
               A {squad.name} ainda não concluiu nenhuma sprint no board dela: a Visão Geral fica disponível após a primeira sprint concluída.
@@ -305,7 +311,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
           )}
         </div>
         )}
-        <div className={`${!isBordo || noClosedSprints ? "mt-2" : "mt-4"} no-print`}>
+        <div className={`${!isLive || noClosedSprints ? "mt-2" : "mt-4"} no-print`}>
           <PeriodSelector
             methodology={squad.methodology}
             availableSprints={availableSprints}
@@ -314,51 +320,65 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
             currentMonths={currentMonths}
             availableIssueTypes={isDesignMode ? [] : allIssueTypes}
             currentIssueTypes={issueTypeFilter}
-            showPeriod={!isBordo}
+            showPeriod={!isLive}
+            flow={isBordo ? bordoFlow : undefined}
           />
         </div>
 
-        {isBordo ? (
+        {isLive ? (
           <>
-            {/* Computador de Bordo: dados da sprint vigente, atualizados a cada 10 min no servidor (ou no "Update") */}
+            {/* Dados da sprint vigente, atualizados a cada 10 min no servidor (ou no "Update") */}
             <div className="mt-4">
               <BordoUpdateBar squadSlug={slug} />
             </div>
-            {/* Resumo executivo: Features priorizadas, avanço e bloqueios (primeira leitura do fórum) */}
-            <div className="mt-4">
-              <SprintExecutive squadSlug={slug} issueType={issueTypeParam} releaseProgress={data.r2Progress} />
-            </div>
-            <div className="mt-4">
-              <LiveSprintMetrics squadSlug={slug} issueType={issueTypeParam} reference={liveReference} />
-            </div>
-            <div className="mt-4">
-              <SprintCapacityBar squadSlug={slug} issueType={issueTypeParam} />
-            </div>
-            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {data.wipAging ? (
-                <WipAgingChart wipAging={data.wipAging} percentiles={data.percentiles} badge={updatedLabel(getBordoStatus(slug).squad.updatedAt ?? new Date().toISOString())} />
-              ) : (
-                <div className="theme-section flex items-center justify-center">
-                  <p className="text-[11px] t-muted">Nenhum item em andamento no momento.</p>
+            {isResumo ? (
+              // Resumo Executivo: resumo da sprint vigente, Features priorizadas e Progresso da Release (primeira leitura do fórum)
+              <div className="mt-4">
+                <SprintExecutive squadSlug={slug} issueType={issueTypeParam} releaseProgress={data.r2Progress} />
+              </div>
+            ) : bordoFlow === "upstream" ? (
+              <>
+                {/* Upstream: preparação e entrada de trabalho */}
+                <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <UpstreamWipCard squadSlug={slug} issueType={issueTypeParam} percentiles={data.percentiles} />
+                  <ArrivalThroughputChart
+                    squadSlug={slug}
+                    issueType={issueTypeParam}
+                    closedThroughput={data.periodMetrics
+                      .filter((p) => p.period.id !== undefined)
+                      .map((p) => ({ id: p.period.id as number, throughput: p.throughput.total }))}
+                  />
                 </div>
-              )}
-              <SprintBurndown squadSlug={slug} issueType={issueTypeParam} />
-            </div>
-            {/* Arrival & Throughput (3 últimas, vigente e próxima) e WIP Upstream (Backlog a Selecionado para Desenvolvimento) */}
-            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <ArrivalThroughputChart
-                squadSlug={slug}
-                issueType={issueTypeParam}
-                closedThroughput={data.periodMetrics
-                  .filter((p) => p.period.id !== undefined)
-                  .map((p) => ({ id: p.period.id as number, throughput: p.throughput.total }))}
-              />
-              <UpstreamWipCard squadSlug={slug} issueType={issueTypeParam} percentiles={data.percentiles} />
-            </div>
-            {/* CFD (Business Definition até Concluído) na largura toda e, abaixo, o Funil do Upstream */}
-            <div className="mt-4">
-              <FlowBoard squadSlug={slug} issueType={issueTypeParam} />
-            </div>
+                {/* CFD com os status do Upstream já selecionados e, abaixo, o Funil do Upstream */}
+                <div className="mt-4">
+                  <FlowBoard squadSlug={slug} issueType={issueTypeParam} flow="upstream" />
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Downstream: execução e entrega de trabalho */}
+                <div className="mt-4">
+                  <LiveSprintMetrics squadSlug={slug} issueType={issueTypeParam} reference={liveReference} />
+                </div>
+                <div className="mt-4">
+                  <SprintCapacityBar squadSlug={slug} issueType={issueTypeParam} />
+                </div>
+                <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  {data.wipAging ? (
+                    <WipAgingChart wipAging={data.wipAging} percentiles={data.percentiles} badge={updatedLabel(getBordoStatus(slug).squad.updatedAt ?? new Date().toISOString())} />
+                  ) : (
+                    <div className="theme-section flex items-center justify-center">
+                      <p className="text-[11px] t-muted">Nenhum item em andamento no momento.</p>
+                    </div>
+                  )}
+                  <SprintBurndown squadSlug={slug} issueType={issueTypeParam} />
+                </div>
+                {/* CFD com os status do Downstream já selecionados (sem o Funil, que é do Upstream) */}
+                <div className="mt-4">
+                  <FlowBoard squadSlug={slug} issueType={issueTypeParam} flow="downstream" />
+                </div>
+              </>
+            )}
           </>
         ) : (
           <>

@@ -9,7 +9,11 @@ import UpstreamFunnel from "./UpstreamFunnel";
 import type { FlowResponse } from "@/services/flow-cfd";
 import { updatedLabel, useBordoVersion } from "@/lib/use-bordo-refresh";
 
-export default function FlowBoard({ squadSlug, issueType }: { squadSlug: string; issueType?: string }) {
+/**
+ * `flow` (filtro Fluxo do Computador de Bordo): "upstream" = CFD com os status do Upstream selecionados + Funil;
+ * "downstream" = CFD com os status do Downstream selecionados, sem o Funil. Sem `flow`: todos os status + Funil.
+ */
+export default function FlowBoard({ squadSlug, issueType, flow }: { squadSlug: string; issueType?: string; flow?: "upstream" | "downstream" }) {
   const [period, setPeriod] = useState("sprints");
   const [data, setData] = useState<(FlowResponse & { updatedAt?: string }) | null>(null);
   const [loading, setLoading] = useState(true);
@@ -44,7 +48,7 @@ export default function FlowBoard({ squadSlug, issueType }: { squadSlug: string;
   if (!data) {
     return (
       <div className="theme-section">
-        <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">CFD e Funil do Upstream</h3>
+        <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">{flow === "downstream" ? "CFD — fluxo acumulado" : "CFD e Funil do Upstream"}</h3>
         <p className="py-10 text-center text-[11px]" style={{ color: error ? "var(--ds-color-content-negative)" : undefined }}>
           {error || <span className="t-muted">Montando o fluxo pelo histórico dos cards… (a primeira leitura pode levar alguns segundos)</span>}
         </p>
@@ -54,8 +58,8 @@ export default function FlowBoard({ squadSlug, issueType }: { squadSlug: string;
 
   return (
     <div className="flex flex-col gap-4">
-      <FlowCfdChart cfd={data.cfd} period={data.period} periodLabel={data.periodLabel} onPeriod={setPeriod} loading={loading} updated={updatedLabel(data.updatedAt)} />
-      <UpstreamFunnel funnel={data.funnel} />
+      <FlowCfdChart cfd={data.cfd} period={data.period} periodLabel={data.periodLabel} onPeriod={setPeriod} loading={loading} updated={updatedLabel(data.updatedAt)} initialFlow={flow} />
+      {flow !== "downstream" && <UpstreamFunnel funnel={data.funnel} />}
     </div>
   );
 }

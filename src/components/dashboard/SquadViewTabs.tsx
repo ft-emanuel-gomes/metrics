@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-export type SquadView = "overview" | "bordo" | "design" | "apuracao";
+export type SquadView = "overview" | "bordo" | "resumo" | "design" | "apuracao";
 
 interface SquadViewTabsProps {
   squadSlug: string;
@@ -19,7 +19,8 @@ interface SquadViewTabsProps {
 /**
  * Seletor de visão da squad, abaixo do título (controle segmentado do DS MB):
  * - Visão Geral: métricas de Engenharia (sprints fechadas, com os filtros da tela)
- * - Computador de Bordo: sprint vigente em tempo real (?view=bordo), só Engenharia
+ * - Computador de Bordo: sprint vigente em tempo real (?view=bordo), só Engenharia, com o filtro Fluxo
+ * - Resumo Executivo: resumo da sprint vigente, Features priorizadas e Progresso da Release (?view=resumo)
  * - Design: métricas de Design (?issueType=Design)
  * - Replanejados: em construção (bloqueado)
  * Ao trocar de visão o período é mantido; o filtro de tipos volta ao padrão da visão.
@@ -28,10 +29,11 @@ export default function SquadViewTabs({ squadSlug, active, sprints, months, only
   const base = `/dashboard/${encodeURIComponent(squadSlug)}`;
   const href = (view: SquadView) => {
     const qs = new URLSearchParams();
-    // Computador de Bordo é sempre a sprint vigente: não leva o período selecionado
-    if (view !== "bordo" && sprints) qs.set("sprints", sprints);
-    if (view !== "bordo" && months) qs.set("months", months);
-    if (view === "bordo") qs.set("view", "bordo");
+    // Computador de Bordo e Resumo Executivo são sempre a sprint vigente: não levam o período selecionado
+    const live = view === "bordo" || view === "resumo";
+    if (!live && sprints) qs.set("sprints", sprints);
+    if (!live && months) qs.set("months", months);
+    if (live) qs.set("view", view);
     // Apuração é sempre a release encerrada (seletor próprio): não leva o período
     if (view === "apuracao") { qs.delete("sprints"); qs.delete("months"); qs.set("view", "apuracao"); }
     if (view === "design") qs.set("issueType", "Design");
@@ -45,6 +47,7 @@ export default function SquadViewTabs({ squadSlug, active, sprints, months, only
     : [
         { view: "overview", label: "Visão Geral" },
         { view: "bordo", label: "Computador de Bordo" },
+        { view: "resumo", label: "Resumo Executivo" },
         { view: "design", label: "Design" },
       ];
 
@@ -57,7 +60,7 @@ export default function SquadViewTabs({ squadSlug, active, sprints, months, only
       {tabs.map((tab) => {
         const isActive = tab.view === active;
         // Visão Geral e Design dependem de sprints concluídas: apagadas até a primeira ser concluída
-        if (onlyBordo && tab.view !== "bordo") {
+        if (onlyBordo && tab.view !== "bordo" && tab.view !== "resumo") {
           return (
             <span
               key={tab.view}
