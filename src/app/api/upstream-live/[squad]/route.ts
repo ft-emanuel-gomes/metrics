@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSquad } from "@/services/squad-registry";
 import { getAuthSession } from "@/services/auth-session";
-import { bordoUpstreamLive } from "@/services/bordo-data";
+import { bordoLive, bordoUpstreamLive } from "@/services/bordo-data";
 
 export const dynamic = "force-dynamic";
 
@@ -20,8 +20,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const noStore = { "Cache-Control": "no-store" };
   try {
     // Cache de 10 min do Computador de Bordo (atualização automática ou "Update")
-    const { data, updatedAt } = await bordoUpstreamLive(squad, param);
-    return NextResponse.json({ live: data, updatedAt }, { headers: noStore });
+    // Vazão da sprint vigente do Downstream (mesmo cache dos big numbers do Downstream): entra na média da cobertura
+    // do Estoque pronto depois de 50% da sprint. Falha nela não derruba o Upstream.
+    const [{ data, updatedAt }, live] = await Promise.all([bordoUpstreamLive(squad, param), bordoLive(squad, param).catch(() => null)]);
+    const l = live?.data;
+    const downstreamCurrent =
+      l && l.state === "active" ? { throughput: l.throughput.total, startDate: l.sprint.startDate, endDate: l.sprint.endDate, name: l.sprint.name } : null;
+    return NextResponse.json({ live: data, downstreamCurrent, updatedAt }, { headers: noStore });
   } catch (e) {
     return NextResponse.json({ error: "UPSTREAM_LIVE_FAILED", message: e instanceof Error ? e.message : "erro" }, { status: 502, headers: noStore });
   }

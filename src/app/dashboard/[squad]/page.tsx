@@ -346,8 +346,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
                   <UpstreamSprintMetrics
                     squadSlug={slug}
                     issueType={issueTypeParam}
-                    avgSprintThroughput={closedSprintThroughput.length > 0 ? closedSprintThroughput.reduce((a, b) => a + b, 0) / closedSprintThroughput.length : null}
-                    avgSprintCount={closedSprintThroughput.length}
+                    closedSprintThroughput={closedSprintThroughput}
                   />
                 </div>
                 <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">

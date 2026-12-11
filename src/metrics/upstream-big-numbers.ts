@@ -10,9 +10,11 @@
  *   (Backlog, Lista de Pendências) depois de liberado: fica fora, como os revertidos do Downstream.
  * - Vazão = cards liberados dentro da janela da sprint (mesma janela da Vazão do Downstream). Cycle Time = os mesmos
  *   cards; dias corridos, mínimo de 1 dia; P85 = PERCENTILE.INC + CEILING.
- * - Estoque pronto = cards em Selecionado para Desenvolvimento no instante (base da próxima sprint).
+ * - Estoque pronto = cards em Selecionado para Desenvolvimento no instante (base da próxima sprint). Cobertura pela
+ *   vazão média do Downstream: 3 últimas concluídas + vigente após 50% dos dias (downstreamAvgThroughput).
  */
 import { calculateP85 } from "./percentile";
+import { CURRENT_SPRINT_MIN_ELAPSED, sprintElapsed } from "./tshirt-size";
 import { CFD_COLUMNS, cfdColumnOf, statusAt, type FlowCard } from "./flow-cfd";
 
 const DAY_MS = 86_400_000;
@@ -100,6 +102,22 @@ export function upstreamWindowNumbers(cards: FlowCard[], startMs: number, endMs:
 /** Estoque pronto: cards em Selecionado para Desenvolvimento no instante `ms` */
 export function readyStockAt(cards: FlowCard[], ms: number): number {
   return cards.filter((c) => idx(statusAt(c, ms)) === SELECTED).length;
+}
+
+/**
+ * Vazão média do Downstream por sprint, base da cobertura do Estoque pronto. Regra de 11/12/2026 (mesma do T-Shirt):
+ * 3 últimas sprints concluídas + a VIGENTE, que só entra depois de passar de 50% dos dias corridos dela
+ * (antes disso, a vazão parcial puxaria a média para baixo).
+ */
+export function downstreamAvgThroughput(
+  closed: number[],
+  current: { throughput: number; startDate: string; endDate: string } | null,
+  now: Date = new Date()
+): { avg: number | null; count: number; includesCurrent: boolean } {
+  const includesCurrent = current !== null && sprintElapsed(current.startDate, current.endDate, now) >= CURRENT_SPRINT_MIN_ELAPSED;
+  const values = includesCurrent && current ? [...closed, current.throughput] : closed;
+  if (values.length === 0) return { avg: null, count: 0, includesCurrent: false };
+  return { avg: values.reduce((a, b) => a + b, 0) / values.length, count: values.length, includesCurrent };
 }
 
 /** Quantas sprints o estoque cobre, pela vazão média do Downstream; null sem vazão de referência */

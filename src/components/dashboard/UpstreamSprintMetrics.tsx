@@ -4,12 +4,12 @@
  * - Cycle Time P85 do PM: de Business Definition até liberar o card para Refinamento Técnico (cards liberados na sprint).
  * - Vazão: cards liberados para Refinamento Técnico na sprint vigente (base do que entra na sprint seguinte).
  * - Estoque pronto: cards em Selecionado para Desenvolvimento agora e quantas sprints cobrem, pela vazão média do
- *   Downstream nas sprints concluídas da tela.
+ *   Downstream: 3 últimas sprints concluídas + a vigente, que entra depois de 50% dos dias (mesma regra do T-Shirt).
  * Regras em src/metrics/upstream-big-numbers.ts.
  */
 import { useCallback, useEffect, useState } from "react";
 import type { UpstreamBigNumbers } from "@/services/upstream-big-numbers";
-import { stockCoverage } from "@/metrics/upstream-big-numbers";
+import { downstreamAvgThroughput, stockCoverage } from "@/metrics/upstream-big-numbers";
 import { useChartTheme } from "@/lib/use-chart-theme";
 import { updatedLabel, useBordoVersion } from "@/lib/use-bordo-refresh";
 import { Card, typeColor } from "./LiveSprintMetrics";
@@ -22,17 +22,16 @@ const fmt1 = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1
 interface Props {
   squadSlug: string;
   issueType?: string;
-  /** Vazão média do Downstream por sprint (sprints concluídas da tela), base da cobertura do estoque */
-  avgSprintThroughput: number | null;
-  /** Quantas sprints formam a média (texto de apoio) */
-  avgSprintCount: number;
+  /** Vazão do Downstream em cada sprint concluída da tela (3 últimas), base da cobertura do estoque */
+  closedSprintThroughput: number[];
 }
 
-export default function UpstreamSprintMetrics({ squadSlug, issueType, avgSprintThroughput, avgSprintCount }: Props) {
+export default function UpstreamSprintMetrics({ squadSlug, issueType, closedSprintThroughput }: Props) {
   const t = useChartTheme();
   const [data, setData] = useState<UpstreamBigNumbers | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "empty" | "error">("loading");
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [downstreamCurrent, setDownstreamCurrent] = useState<{ throughput: number; startDate: string; endDate: string; name: string } | null>(null);
   const bordoVersion = useBordoVersion(squadSlug);
 
   const load = useCallback(async () => {
@@ -48,6 +47,7 @@ export default function UpstreamSprintMetrics({ squadSlug, issueType, avgSprintT
       }
       setData(json.live as UpstreamBigNumbers);
       setUpdatedAt(json.updatedAt ?? null);
+      setDownstreamCurrent(json.downstreamCurrent ?? null);
       setState("ok");
     } catch {
       setState("error");
@@ -102,7 +102,8 @@ export default function UpstreamSprintMetrics({ squadSlug, issueType, avgSprintT
   const waiting = notStarted || noHandoffs;
   const ref = data.reference;
   const refLine = (text: string) => <p className="text-[11px] t-muted">{ref ? `${ref.name} fechou com ${text}` : ""}</p>;
-  const coverage = stockCoverage(data.stock, avgSprintThroughput);
+  const base = downstreamAvgThroughput(closedSprintThroughput, downstreamCurrent);
+  const coverage = stockCoverage(data.stock, base.avg);
   const covered = coverage !== null && coverage >= 1;
 
   return (
@@ -150,9 +151,16 @@ export default function UpstreamSprintMetrics({ squadSlug, issueType, avgSprintT
                 Cobre {fmt1(coverage)} {coverage === 1 ? "sprint" : "sprints"}
               </span>
             )}
-            <span className="text-[11px]" style={{ color: "var(--ds-color-content-body)" }} title="Cards em Selecionado para Desenvolvimento agora, comparados com a vazão média do Downstream">
-              {avgSprintThroughput !== null
-                ? `Downstream entrega ${fmt1(avgSprintThroughput)} cards/sprint (${avgSprintCount} ${avgSprintCount === 1 ? "sprint" : "últimas sprints"})`
+            <span
+              className="text-[11px]"
+              style={{ color: "var(--ds-color-content-body)" }}
+              title={
+                "Cards em Selecionado para Desenvolvimento agora, comparados com a vazão média do Downstream: 3 últimas sprints concluídas + a vigente, que entra depois de 50% dos dias da sprint" +
+                (downstreamCurrent && !base.includesCurrent ? ` (${downstreamCurrent.name} ainda não passou da metade)` : "")
+              }
+            >
+              {base.avg !== null
+                ? `Downstream entrega ${fmt1(base.avg)} cards/sprint (${closedSprintThroughput.length} ${closedSprintThroughput.length === 1 ? "concluída" : "concluídas"}${base.includesCurrent ? " + vigente" : ""})`
                 : "Em Selecionado para Desenvolvimento"}
             </span>
           </div>

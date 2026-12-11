@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { FlowCard } from "../../src/metrics/flow-cfd";
-import { pmHandoffMs, pmStartMs, pmHandoffsInWindow, upstreamWindowNumbers, readyStockAt, stockCoverage } from "../../src/metrics/upstream-big-numbers";
+import { pmHandoffMs, pmStartMs, pmHandoffsInWindow, upstreamWindowNumbers, readyStockAt, stockCoverage, downstreamAvgThroughput } from "../../src/metrics/upstream-big-numbers";
 
 const card = (key: string, created: string, current: string, transitions: [string, string, string][], issueType = "História"): FlowCard => ({
   key,
@@ -71,6 +71,17 @@ describe("Big numbers do Upstream: ciclo do PM (regra de 11/12/2026)", () => {
     expect(readyStockAt([A, B, D], ms("2026-12-08T20:00:00Z"))).toBe(1);
     expect(readyStockAt([A, B, D], ms("2026-12-07T20:00:00Z"))).toBe(0);
     expect(stockCoverage(22, 18)).toBe(1.2);
+  });
+
+  it("média do Downstream: 3 concluídas + vigente só depois de 50% dos dias corridos da sprint", () => {
+    const sprint = { throughput: 6, startDate: "2026-12-01T12:00:00Z", endDate: "2026-12-11T12:00:00Z" };
+    // 40% da sprint: vigente fica fora
+    expect(downstreamAvgThroughput([20, 22, 24], sprint, new Date("2026-12-05T12:00:00Z"))).toEqual({ avg: 22, count: 3, includesCurrent: false });
+    // 50% da sprint: vigente entra
+    expect(downstreamAvgThroughput([20, 22, 24], sprint, new Date("2026-12-06T12:00:00Z"))).toEqual({ avg: 18, count: 4, includesCurrent: true });
+    // Sem sprint vigente ativa: só as concluídas; sem nada, sem média
+    expect(downstreamAvgThroughput([20, 22, 24], null).avg).toBe(22);
+    expect(downstreamAvgThroughput([], null)).toEqual({ avg: null, count: 0, includesCurrent: false });
     expect(stockCoverage(5, null)).toBeNull();
   });
 });
