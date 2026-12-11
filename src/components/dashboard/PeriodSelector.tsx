@@ -128,7 +128,7 @@ export default function PeriodSelector({
   const selectedMonthLabels = availableMonths.filter((m) => currentMonths.includes(m.value)).map((m) => m.label);
 
   const typeGroups: FilterGroup[] = [{ id: "types", label: "Todos os tipos", options: availableIssueTypes.map((t) => ({ value: t, label: t })) }];
-  if (designOption) typeGroups.push({ id: "design", divider: true, options: [{ value: DESIGN_TYPE, label: "Design", hint: "visão de Design" }] });
+  if (designOption) typeGroups.push({ id: "design", divider: true, options: [{ value: DESIGN_TYPE, label: "Design" }] });
   const isDesign = designOption && currentIssueTypes.length === 1 && currentIssueTypes[0] === DESIGN_TYPE;
   const selectedTypes = isDesign ? [DESIGN_TYPE] : currentIssueTypes.filter((t) => availableIssueTypes.includes(t));
 
