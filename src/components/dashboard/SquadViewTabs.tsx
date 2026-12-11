@@ -21,7 +21,7 @@ interface SquadViewTabsProps {
  * - Visão Geral: métricas de Engenharia (sprints fechadas, com os filtros da tela)
  * - Computador de Bordo: sprint vigente em tempo real (?view=bordo), só Engenharia, com o filtro Fluxo
  * - Resumo Executivo: resumo da sprint vigente, Features priorizadas e Progresso da Release (?view=resumo)
- * - Design: métricas de Design (?issueType=Design)
+ * - Design: não é mais aba (11/12/2026); é a opção "Design" do filtro de Tipos da Visão Geral (?issueType=Design)
  * - Replanejados: em construção (bloqueado)
  * Ao trocar de visão o período é mantido; o filtro de tipos volta ao padrão da visão.
  */
@@ -48,7 +48,6 @@ export default function SquadViewTabs({ squadSlug, active, sprints, months, only
         { view: "overview", label: "Visão Geral" },
         { view: "bordo", label: "Computador de Bordo" },
         { view: "resumo", label: "Resumo Executivo" },
-        { view: "design", label: "Design" },
       ];
 
   return (

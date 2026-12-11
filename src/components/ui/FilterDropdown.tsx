@@ -14,6 +14,8 @@ export interface FilterGroup {
   label?: string;
   hint?: string;
   options: FilterOption[];
+  /** Linha divisória acima do grupo (ex.: Design, separado dos tipos de Engenharia) */
+  divider?: boolean;
 }
 
 interface FilterDropdownProps {
@@ -31,6 +33,11 @@ interface FilterDropdownProps {
   compact?: boolean;
   /** Escolha única (ex.: Release): marcar uma opção desmarca a outra; sem "Limpar filtro" */
   single?: boolean;
+  /**
+   * Opções exclusivas (ex.: Design no filtro de Tipos): marcar uma delas desmarca todas as outras; marcar qualquer
+   * outra opção desmarca as exclusivas.
+   */
+  exclusive?: string[];
 }
 
 type CheckState = "on" | "off" | "mixed";
@@ -71,7 +78,7 @@ function Checkbox({ state, onToggle, label, hint, nested }: { state: CheckState;
  * opções com caixa e texto à direita, e rodapé com "Limpar filtro" e "Aplicar".
  * A seleção só vale ao clicar em Aplicar; fechar descarta o rascunho.
  */
-export default function FilterDropdown({ label, summary, groups, selected, onApply, disabled, align = "left", compact = false, single = false }: FilterDropdownProps) {
+export default function FilterDropdown({ label, summary, groups, selected, onApply, disabled, align = "left", compact = false, single = false, exclusive = [] }: FilterDropdownProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string[]>(selected);
   const ref = useRef<HTMLDivElement>(null);
@@ -97,15 +104,23 @@ export default function FilterDropdown({ label, summary, groups, selected, onApp
     if (!open) setDraft(selected);
     setOpen((v) => !v);
   };
+  const isExclusive = (v: string) => exclusive.includes(v);
   const toggleValue = (value: string) =>
-    setDraft((d) => (single ? [value] : d.includes(value) ? d.filter((v) => v !== value) : [...d, value]));
+    setDraft((d) => {
+      if (single) return [value];
+      if (d.includes(value)) return d.filter((v) => v !== value);
+      // Exclusiva: fica sozinha; comum: tira as exclusivas
+      return isExclusive(value) ? [value] : [...d.filter((v) => !isExclusive(v)), value];
+    });
   const groupState = (g: FilterGroup): CheckState => {
     const n = g.options.filter((o) => draft.includes(o.value)).length;
     return n === 0 ? "off" : n === g.options.length ? "on" : "mixed";
   };
   const toggleGroup = (g: FilterGroup) => {
     const values = g.options.map((o) => o.value);
-    setDraft((d) => (groupState(g) === "on" ? d.filter((v) => !values.includes(v)) : Array.from(new Set([...d, ...values]))));
+    setDraft((d) =>
+      groupState(g) === "on" ? d.filter((v) => !values.includes(v)) : Array.from(new Set([...d.filter((v) => !isExclusive(v)), ...values]))
+    );
   };
   const changed = draft.length !== selected.length || draft.some((v) => !selected.includes(v));
 
@@ -138,7 +153,11 @@ export default function FilterDropdown({ label, summary, groups, selected, onApp
         >
           <div className="max-h-[360px] overflow-y-auto p-3">
             {groups.map((g) => (
-              <div key={g.id} className="mb-1">
+              <div
+                key={g.id}
+                className={g.divider ? "mb-1 mt-2 pt-2" : "mb-1"}
+                style={g.divider ? { borderTop: "1px solid var(--ds-color-container-divider-card)" } : undefined}
+              >
                 {g.label ? (
                   <>
                     <Checkbox state={groupState(g)} onToggle={() => toggleGroup(g)} label={g.label} hint={g.hint} />

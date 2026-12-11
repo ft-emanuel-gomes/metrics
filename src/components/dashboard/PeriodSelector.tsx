@@ -33,7 +33,14 @@ interface PeriodSelectorProps {
   showPeriod?: boolean;
   /** Filtro "Fluxo" do Computador de Bordo (antes do Tipo): Upstream ou Downstream. Sem valor = filtro oculto. */
   flow?: BordoFlow;
+  /**
+   * Visão Geral: opção "Design" no filtro de Tipos (no lugar da antiga aba Design). Exclusiva: sozinha leva para a
+   * visão de Design (?issueType=Design); marcar outro tipo volta para a de Engenharia.
+   */
+  designOption?: boolean;
 }
+
+export const DESIGN_TYPE = "Design";
 
 export type BordoFlow = "upstream" | "downstream";
 
@@ -74,6 +81,7 @@ export default function PeriodSelector({
   currentIssueTypes = [],
   showPeriod = true,
   flow,
+  designOption = false,
 }: PeriodSelectorProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -120,7 +128,9 @@ export default function PeriodSelector({
   const selectedMonthLabels = availableMonths.filter((m) => currentMonths.includes(m.value)).map((m) => m.label);
 
   const typeGroups: FilterGroup[] = [{ id: "types", label: "Todos os tipos", options: availableIssueTypes.map((t) => ({ value: t, label: t })) }];
-  const selectedTypes = currentIssueTypes.filter((t) => availableIssueTypes.includes(t));
+  if (designOption) typeGroups.push({ id: "design", divider: true, options: [{ value: DESIGN_TYPE, label: "Design", hint: "visão de Design" }] });
+  const isDesign = designOption && currentIssueTypes.length === 1 && currentIssueTypes[0] === DESIGN_TYPE;
+  const selectedTypes = isDesign ? [DESIGN_TYPE] : currentIssueTypes.filter((t) => availableIssueTypes.includes(t));
 
   return (
     <div className={`flex flex-wrap items-center gap-2 ${isPending ? "opacity-60" : ""}`}>
@@ -160,11 +170,12 @@ export default function PeriodSelector({
       {availableIssueTypes.length > 0 && (
         <FilterDropdown
           label="Tipos"
-          summary={summarize(selectedTypes, availableIssueTypes.length, "tipos")}
+          summary={isDesign ? "Design" : summarize(selectedTypes, availableIssueTypes.length, "tipos")}
           groups={typeGroups}
           selected={selectedTypes}
           onApply={(values) => apply({ types: values })}
           disabled={isPending}
+          exclusive={designOption ? [DESIGN_TYPE] : []}
         />
       )}
       {isPending && (

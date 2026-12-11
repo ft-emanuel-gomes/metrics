@@ -95,7 +95,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
     ? resolvedSearch.issueType.split(",").filter(Boolean)
     : DEFAULT_ISSUE_TYPES;
 
-  // Detectar modo Design (submenu da Squad na sidebar: ?issueType=Design)
+  // Modo Design (?issueType=Design sozinho): opção "Design" do filtro de Tipos da Visão Geral (a aba Design saiu em 11/12/2026)
   const isDesignMode = issueTypeFilter.length === 1 && issueTypeFilter[0] === "Design";
   // Computador de Bordo (?view=bordo): sprint vigente em tempo real, só Engenharia
   const isBordo = resolvedSearch.view === "bordo" && !isDesignMode;
@@ -302,7 +302,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
         {/* Espaçamento padrão de 16px entre blocos (título, abas, filtros, conteúdo), o mesmo gap-4 dos cards.
             Textos de apoio (período apurado, última atualização) ficam a 8px do bloco a que pertencem. */}
         <div className="mt-4 flex">
-          <SquadViewTabs squadSlug={slug} active={isDesignMode ? "design" : isBordo ? "bordo" : isResumo ? "resumo" : "overview"} sprints={resolvedSearch.sprints} months={resolvedSearch.months} onlyBordo={noClosedSprints} showApuracao={showApuracao} />
+          <SquadViewTabs squadSlug={slug} active={isBordo ? "bordo" : isResumo ? "resumo" : "overview"} sprints={resolvedSearch.sprints} months={resolvedSearch.months} onlyBordo={noClosedSprints} showApuracao={showApuracao} />
         </div>
         {(!isLive || noClosedSprints) && (
         <div className="mt-4">
@@ -321,7 +321,8 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
             currentSprintIds={currentSprintIds}
             availableMonths={availableMonths}
             currentMonths={currentMonths}
-            availableIssueTypes={isDesignMode ? [] : allIssueTypes}
+            availableIssueTypes={allIssueTypes}
+            designOption={!isLive}
             currentIssueTypes={issueTypeFilter}
             showPeriod={!isLive}
             flow={isBordo ? bordoFlow : undefined}
