@@ -97,17 +97,31 @@ export async function completeTruncatedChangelogs<T extends { key: string; chang
   }
 }
 
+const normStatus = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+
+/**
+ * O histórico em cache ainda vale para o status ATUAL do card? (regra de 15/12/2026)
+ * Vale se a última transição termina no status atual; sem transições, se o status atual não mudou desde a criação
+ * (não dá para saber: aceita). Ex.: AS-1202 com histórico em cache até "Selected for Development" e status atual
+ * "In Progress" = histórico velho (o card mexeu depois que o cache foi gravado) → busca de novo.
+ */
+export function historyMatchesStatus(transitions: StatusTransition[], currentStatus: string | undefined): boolean {
+  if (!currentStatus || transitions.length === 0) return true;
+  return normStatus(transitions[transitions.length - 1].toStatus) === normStatus(currentStatus);
+}
+
 /**
  * Busca o changelog de uma issue e retorna apenas as transições de status.
- * Resultado é cacheado por 1 hora (changelogs mudam raramente para issues concluídas).
+ * Resultado em cache (CACHE_TTLS.changelog). Com `currentStatus` (status atual lido do Jira agora), o cache só é usado
+ * se bater com ele; senão o histórico é buscado de novo (card que mudou de status depois de o cache ser gravado).
  */
-export async function fetchChangelog(issueKey: string): Promise<StatusTransition[]> {
+export async function fetchChangelog(issueKey: string, currentStatus?: string): Promise<StatusTransition[]> {
   const cache = getCacheManager();
   const cacheKey = `changelog:${issueKey}`;
 
-  // Verificar cache
+  // Verificar cache (descarta o histórico que não termina no status atual)
   const cached = cache.get<StatusTransition[]>(cacheKey);
-  if (cached) return cached;
+  if (cached && historyMatchesStatus(cached, currentStatus)) return cached;
 
   const client = getJiraClient();
   const allTransitions: StatusTransition[] = [];
@@ -211,18 +225,25 @@ export async function fetchFlaggedSinceBatch(issues: { key: string; flagged?: bo
   return out;
 }
 
+/** Mapa chave → status atual, para conferir o histórico em cache (fetchChangelogsBatch) */
+export function statusByKey(items: { key: string; status?: string }[]): Map<string, string> {
+  return new Map(items.filter((i) => i.status).map((i) => [i.key, i.status as string]));
+}
+
 /**
  * Busca changelogs de múltiplas issues em paralelo (respeitando o semáforo do JiraClient).
  * Retorna um Map de issueKey → transições.
  */
 export async function fetchChangelogsBatch(
-  issueKeys: string[]
+  issueKeys: string[],
+  /** Status atual de cada card (lido agora do Jira): cache que não bate com ele é descartado */
+  currentStatus?: Map<string, string>
 ): Promise<Map<string, StatusTransition[]>> {
   const results = new Map<string, StatusTransition[]>();
 
   // Executa em paralelo (JiraClient já limita a 5 simultâneas via semáforo)
   const promises = issueKeys.map(async (key) => {
-    const transitions = await fetchChangelog(key);
+    const transitions = await fetchChangelog(key, currentStatus?.get(key));
     results.set(key, transitions);
   });
 

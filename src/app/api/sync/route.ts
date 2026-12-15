@@ -11,7 +11,7 @@ import {
   fetchR2Features,
   fetchWipIssues,
 } from "@/services/jira-search";
-import { fetchChangelogsBatch, fetchFlaggedSinceBatch } from "@/services/jira-changelog";
+import { fetchChangelogsBatch, statusByKey, fetchFlaggedSinceBatch } from "@/services/jira-changelog";
 import { fetchProjectVersions, findActiveRelease } from "@/services/jira-versions";
 import { buildReleaseCalendarFields } from "@/services/release-calendar-sync";
 import {
@@ -229,7 +229,7 @@ async function syncKanbanPeriod(
 async function syncWip(squad: SquadConfig): Promise<void> {
   const wipIssues = await fetchWipIssues(squad.project);
   const wipKeys = wipIssues.map((i) => i.key);
-  const wipChangelogs = await fetchChangelogsBatch(wipKeys);
+  const wipChangelogs = await fetchChangelogsBatch(wipKeys, statusByKey(wipIssues));
   const wipFlaggedSince = await fetchFlaggedSinceBatch(wipIssues);
 
   const wipData: RawWipData = {
@@ -262,7 +262,7 @@ async function syncR2(squad: SquadConfig): Promise<void> {
 
   const allR2Items = [...r2Epics, ...r2Features];
   const r2Keys = allR2Items.map((i) => i.key);
-  const r2Changelogs = await fetchChangelogsBatch(r2Keys);
+  const r2Changelogs = await fetchChangelogsBatch(r2Keys, statusByKey(allR2Items));
 
   const r2Data: RawR2Data = {
     epics: r2Epics,

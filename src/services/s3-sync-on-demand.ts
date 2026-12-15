@@ -18,7 +18,7 @@ import {
   type JiraIssue,
   type JiraIssueWithChangelog,
 } from "@/services/jira-search";
-import { fetchChangelogsBatch, fetchFlaggedSinceBatch } from "@/services/jira-changelog";
+import { fetchChangelogsBatch, statusByKey, fetchFlaggedSinceBatch } from "@/services/jira-changelog";
 import { fetchProjectVersions, findActiveRelease } from "@/services/jira-versions";
 import { buildReleaseCalendarFields } from "@/services/release-calendar-sync";
 import { getLatestSprints, type SprintData } from "@/services/jira-sprints";
@@ -263,7 +263,7 @@ async function fetchWipAndR2(
   // WIP é buscado do Jira a cada ciclo do cache (dados mudam constantemente)
   const wipIssues = await fetchWipIssues(squad.project);
   const wipKeys = wipIssues.map((i) => i.key);
-  const wipChangelogs = await fetchChangelogsBatch(wipKeys);
+  const wipChangelogs = await fetchChangelogsBatch(wipKeys, statusByKey(wipIssues));
   const wipFlaggedSince = await fetchFlaggedSinceBatch(wipIssues);
 
   const wipRaw: RawWipData = {
@@ -295,7 +295,7 @@ async function fetchWipAndR2(
     ]);
 
     const allR2Items = [...r2Epics, ...r2Features];
-    const r2Changelogs = await fetchChangelogsBatch(allR2Items.map((i) => i.key));
+    const r2Changelogs = await fetchChangelogsBatch(allR2Items.map((i) => i.key), statusByKey(allR2Items));
 
     r2Raw = {
       epics: r2Epics,

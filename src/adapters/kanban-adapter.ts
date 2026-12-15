@@ -8,7 +8,7 @@ import {
   fetchR2Epics,
   fetchR2Features,
 } from "@/services/jira-search";
-import { fetchChangelogsBatch, fetchFlaggedSinceBatch } from "@/services/jira-changelog";
+import { fetchChangelogsBatch, statusByKey, fetchFlaggedSinceBatch } from "@/services/jira-changelog";
 import { fetchProjectVersions, findActiveRelease } from "@/services/jira-versions";
 import { calculateCycleTimeP85, generateCycleTimeNote } from "@/metrics/cycle-time";
 import { calculateThroughput } from "@/metrics/throughput";
@@ -213,7 +213,7 @@ export async function fetchKanbanDashboard(
     );
   }
   const wipKeys = wipIssues.map((i) => i.key);
-  const wipChangelogs = await fetchChangelogsBatch(wipKeys);
+  const wipChangelogs = await fetchChangelogsBatch(wipKeys, statusByKey(wipIssues));
   const wipFlaggedSince = await fetchFlaggedSinceBatch(wipIssues);
   const wipWithChangelogs = wipIssues.map((i) => ({
     key: i.key,
@@ -249,7 +249,7 @@ export async function fetchKanbanDashboard(
   // 6. Forecast (Épicos e Features R2 + Histórias = média CT P85 das janelas)
   const allR2Items = [...r2Epics, ...r2Features];
   const r2Keys = allR2Items.map((i) => i.key);
-  const r2Changelogs = await fetchChangelogsBatch(r2Keys);
+  const r2Changelogs = await fetchChangelogsBatch(r2Keys, statusByKey(allR2Items));
   const r2WithChangelogs = allR2Items.map((i) => ({
     key: i.key,
     issueType: i.issueType,

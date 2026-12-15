@@ -10,7 +10,7 @@ import {
   fetchR2Features,
   fetchWipIssues,
 } from "@/services/jira-search";
-import { fetchChangelogsBatch, fetchFlaggedSinceBatch, fetchSprintAdditionDates } from "@/services/jira-changelog";
+import { fetchChangelogsBatch, statusByKey, fetchFlaggedSinceBatch, fetchSprintAdditionDates } from "@/services/jira-changelog";
 import { resolveSprintCapacity } from "@/services/capacity-resolver";
 import { fetchSprintPeriodData } from "@/services/s3-sync-on-demand";
 import { fetchProjectVersions, findActiveRelease } from "@/services/jira-versions";
@@ -206,7 +206,7 @@ export async function fetchSprintDashboard(
   // 5. Forecast (Épicos e Features R2 + Histórias = média CT P85 das sprints)
   const allR2Items = [...r2Epics, ...r2Features];
   const r2Keys = allR2Items.map((i) => i.key);
-  const r2Changelogs = await fetchChangelogsBatch(r2Keys);
+  const r2Changelogs = await fetchChangelogsBatch(r2Keys, statusByKey(allR2Items));
   const r2WithChangelogs = allR2Items.map((i) => ({
     key: i.key,
     issueType: i.issueType,
@@ -231,7 +231,7 @@ export async function fetchSprintDashboard(
     );
   }
   const wipKeys = wipIssues.map((i) => i.key);
-  const wipChangelogs = await fetchChangelogsBatch(wipKeys);
+  const wipChangelogs = await fetchChangelogsBatch(wipKeys, statusByKey(wipIssues));
   const wipFlaggedSince = await fetchFlaggedSinceBatch(wipIssues);
   const wipWithChangelogs = wipIssues.map((i) => ({
     key: i.key,

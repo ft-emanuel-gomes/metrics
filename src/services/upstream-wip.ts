@@ -11,7 +11,7 @@ import type { SquadConfig } from "@/config/squads";
 import { getJiraClient } from "./jira-client";
 import { getCacheManager } from "@/cache/cache-manager";
 import { fetchUpstreamIssues, type JiraIssue } from "./jira-search";
-import { fetchChangelogsBatch, fetchFlaggedSinceBatch, type StatusTransition } from "./jira-changelog";
+import { fetchChangelogsBatch, statusByKey, fetchFlaggedSinceBatch, type StatusTransition } from "./jira-changelog";
 import { isBacklogStatus, isUpstreamStatus, upstreamStatusRank } from "@/config/status-mapping";
 import { calculateWipAging, findUpstreamStart, type WipAgingResult } from "@/metrics/wip-aging";
 
@@ -49,7 +49,7 @@ async function loadUpstream(project: string): Promise<CachedUpstream> {
   if (hit) return hit;
   const columns = await projectUpstreamStatuses(project);
   const issues = await fetchUpstreamIssues(project, columns);
-  const [changelogs, flaggedSince] = await Promise.all([fetchChangelogsBatch(issues.map((i) => i.key)), fetchFlaggedSinceBatch(issues)]);
+  const [changelogs, flaggedSince] = await Promise.all([fetchChangelogsBatch(issues.map((i) => i.key), statusByKey(issues)), fetchFlaggedSinceBatch(issues)]);
   const data: CachedUpstream = {
     columns,
     issues: issues.map((i) => ({ ...i, flaggedSince: flaggedSince.get(i.key), transitions: changelogs.get(i.key) || [] })),
