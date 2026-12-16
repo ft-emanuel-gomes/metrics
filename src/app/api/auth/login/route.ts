@@ -3,6 +3,8 @@ import { generateToken } from "@/services/auth-service";
 import { resumeDeviceSession } from "@/services/device-login";
 import { loadDeviceSession } from "@/services/auth-tokens";
 import { DEVICE_COOKIE, clearAuthCookies, setSessionCookie } from "@/lib/auth-cookies";
+import { recordAccess } from "@/services/access-log";
+import { levelOf } from "@/lib/access-log-rules";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +46,10 @@ export async function POST(request: NextRequest) {
     const result = await resumeDeviceSession(deviceToken);
 
     if (!result.ok) {
+      // Logs de acesso: login negado pela retomada do aparelho (nome ainda não conhecido: fica o e-mail)
+      if (result.reason === "USER_NOT_FOUND" || result.reason === "NO_PERMISSIONS") {
+        await recordAccess({ type: "login_negado", method: "aparelho", reason: result.reason, accountId: device.accountId, name: "", email: device.email });
+      }
       if (result.reason === "USER_NOT_FOUND") {
         return NextResponse.json(
           { error: "USER_NOT_FOUND", message: "Usuário não encontrado ou sem acesso ao sistema." },
@@ -65,6 +71,15 @@ export async function POST(request: NextRequest) {
       return response;
     }
 
+    await recordAccess({
+      type: "login",
+      method: "aparelho",
+      accountId: result.user.accountId,
+      name: result.user.displayName,
+      email: result.user.email,
+      level: levelOf(result.user),
+      squads: result.user.allowedSquads.length,
+    });
     const response = NextResponse.json({ success: true });
     setSessionCookie(response, generateToken(result.user));
     return response;

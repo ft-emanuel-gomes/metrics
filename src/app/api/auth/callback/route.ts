@@ -4,6 +4,8 @@ import { validateUserByAccountId, generateToken } from "@/services/auth-service"
 import { isApuracaoMember } from "@/services/apuracao-access";
 import { createDeviceSession, deleteDeviceSession } from "@/services/auth-tokens";
 import { DEVICE_COOKIE, setDeviceCookie, setSessionCookie } from "@/lib/auth-cookies";
+import { recordAccess } from "@/services/access-log";
+import { levelOf } from "@/lib/access-log-rules";
 
 export const dynamic = "force-dynamic";
 
@@ -71,9 +73,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(publicUrl("/login?error=user_fetch", request));
     }
 
-    const meData = (await meResponse.json()) as { account_id?: string; email?: string };
+    const meData = (await meResponse.json()) as { account_id?: string; email?: string; name?: string };
     const accountId = meData.account_id;
     const email = meData.email ?? "";
+    const name = meData.name ?? "";
 
     if (!accountId) {
       return NextResponse.redirect(publicUrl("/login?error=user_fetch", request));
@@ -83,13 +86,26 @@ export async function GET(request: NextRequest) {
     const user = await validateUserByAccountId(accountId, email);
 
     if (!user) {
+      await recordAccess({ type: "login_negado", method: "atlassian", reason: "no_permissions", accountId, name, email });
       return NextResponse.redirect(publicUrl("/login?error=no_permissions", request));
     }
 
     // Sem squad pelas roles: só entra quem está na lista "Acesso à Apuração"
     if (user.allowedSquads.length === 0 && !user.isAdmin && !(await isApuracaoMember(user.accountId))) {
+      await recordAccess({ type: "login_negado", method: "atlassian", reason: "no_squads", accountId, name: user.displayName || name, email: user.email || email });
       return NextResponse.redirect(publicUrl("/login?error=no_squads", request));
     }
+
+    // Logs de acesso (Central Administrativa): só nome, e-mail e accountId
+    await recordAccess({
+      type: "login",
+      method: "atlassian",
+      accountId: user.accountId,
+      name: user.displayName || name,
+      email: user.email || email,
+      level: levelOf(user),
+      squads: user.allowedSquads.length,
+    });
 
     // 4. Gerar JWT interno e criar sessão
     const response = NextResponse.redirect(publicUrl("/", request));
