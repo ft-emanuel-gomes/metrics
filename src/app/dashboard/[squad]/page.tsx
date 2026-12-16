@@ -45,6 +45,7 @@ import InsightsGrid from "@/components/dashboard/InsightsGrid";
 import QualitySpilloverCard from "@/components/dashboard/QualitySpilloverCard";
 import PeriodSelector, { type BordoFlow } from "@/components/dashboard/PeriodSelector";
 import UpstreamSprintMetrics from "@/components/dashboard/UpstreamSprintMetrics";
+import WidgetBoard from "@/components/dashboard/WidgetBoard";
 import ExportButton from "@/components/dashboard/ExportButton";
 import AdminDashboardMenu from "@/components/dashboard/AdminDashboardMenu";
 import ThemeToggle from "@/components/ui/ThemeToggle";
@@ -57,7 +58,7 @@ export const dynamic = "force-dynamic";
 
 interface PageProps {
   params: Promise<{ squad: string }>;
-  searchParams: Promise<{ sprints?: string; months?: string; startDate?: string; endDate?: string; issueType?: string; view?: string; fluxo?: string }>;
+  searchParams: Promise<{ sprints?: string; months?: string; startDate?: string; endDate?: string; issueType?: string; view?: string; fluxo?: string; ocultar?: string }>;
 }
 
 export default async function DashboardPage({ params, searchParams }: PageProps) {
@@ -106,6 +107,9 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   const isLive = isBordo || isResumo;
   // Filtro "Fluxo" do Computador de Bordo: Downstream (execução e entrega) é o padrão; Upstream = preparação e entrada
   const bordoFlow: BordoFlow = resolvedSearch.fluxo === "upstream" ? "upstream" : "downstream";
+  // Prévia do administrador (?ocultar=id1,id2): esconde gráficos para ver a tela se reorganizar sem buracos. A
+  // configuração por squad (templates Scrum e Kanban) substitui isto na próxima etapa. Ids em src/config/widgets.ts.
+  const hiddenWidgets = new Set(session.isAdmin ? (resolvedSearch.ocultar ?? "").split(",").map((s) => s.trim()).filter(Boolean) : []);
   // Apuração (?view=apuracao): consolidado da release encerrada; não precisa montar a Visão Geral
   if (resolvedSearch.view === "apuracao") {
     return (
@@ -339,57 +343,57 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
             {isResumo ? (
               // Resumo Executivo: resumo da sprint vigente, Features priorizadas e Progresso da Release (primeira leitura do fórum)
               <div className="mt-4">
-                <SprintExecutive squadSlug={slug} issueType={issueTypeParam} releaseProgress={data.r2Progress} />
+                <WidgetBoard
+                  board="resumo-executivo"
+                  hidden={hiddenWidgets}
+                  nodes={{ "executive-summary": <SprintExecutive squadSlug={slug} issueType={issueTypeParam} releaseProgress={data.r2Progress} /> }}
+                />
               </div>
             ) : bordoFlow === "upstream" ? (
-              <>
-                {/* Upstream: preparação e entrada de trabalho. Big numbers do ciclo do PM no topo (mesmo modelo do Downstream) */}
-                <div className="mt-4">
-                  <UpstreamSprintMetrics
-                    squadSlug={slug}
-                    issueType={issueTypeParam}
-                    closedSprintThroughput={closedSprintThroughput}
-                  />
-                </div>
-                <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <UpstreamWipCard squadSlug={slug} issueType={issueTypeParam} percentiles={data.percentiles} />
-                  <ArrivalThroughputChart
-                    squadSlug={slug}
-                    issueType={issueTypeParam}
-                    closedThroughput={data.periodMetrics
-                      .filter((p) => p.period.id !== undefined)
-                      .map((p) => ({ id: p.period.id as number, throughput: p.throughput.total }))}
-                  />
-                </div>
-                {/* CFD com os status do Upstream já selecionados e, abaixo, o Funil do Upstream */}
-                <div className="mt-4">
-                  <FlowBoard squadSlug={slug} issueType={issueTypeParam} flow="upstream" />
-                </div>
-              </>
+              // Upstream: preparação e entrada de trabalho. Big numbers do ciclo do PM no topo (mesmo modelo do Downstream)
+              <div className="mt-4">
+                <WidgetBoard
+                  board="bordo-upstream"
+                  hidden={hiddenWidgets}
+                  nodes={{
+                    "upstream-metrics": <UpstreamSprintMetrics squadSlug={slug} issueType={issueTypeParam} closedSprintThroughput={closedSprintThroughput} />,
+                    "upstream-wip": <UpstreamWipCard squadSlug={slug} issueType={issueTypeParam} percentiles={data.percentiles} />,
+                    "arrival-throughput": (
+                      <ArrivalThroughputChart
+                        squadSlug={slug}
+                        issueType={issueTypeParam}
+                        closedThroughput={data.periodMetrics
+                          .filter((p) => p.period.id !== undefined)
+                          .map((p) => ({ id: p.period.id as number, throughput: p.throughput.total }))}
+                      />
+                    ),
+                    // CFD com os status do Upstream já selecionados e, abaixo, o Funil do Upstream
+                    "cfd-funnel": <FlowBoard squadSlug={slug} issueType={issueTypeParam} flow="upstream" />,
+                  }}
+                />
+              </div>
             ) : (
-              <>
-                {/* Downstream: execução e entrega de trabalho */}
-                <div className="mt-4">
-                  <LiveSprintMetrics squadSlug={slug} issueType={issueTypeParam} reference={liveReference} />
-                </div>
-                <div className="mt-4">
-                  <SprintCapacityBar squadSlug={slug} issueType={issueTypeParam} />
-                </div>
-                <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  {data.wipAging ? (
-                    <WipAgingChart wipAging={data.wipAging} percentiles={data.percentiles} badge={updatedLabel(getBordoStatus(slug).squad.updatedAt ?? new Date().toISOString())} />
-                  ) : (
-                    <div className="theme-section flex items-center justify-center">
-                      <p className="text-[11px] t-muted">Nenhum item em andamento no momento.</p>
-                    </div>
-                  )}
-                  <SprintBurndown squadSlug={slug} issueType={issueTypeParam} />
-                </div>
-                {/* CFD com os status do Downstream já selecionados (sem o Funil, que é do Upstream) */}
-                <div className="mt-4">
-                  <FlowBoard squadSlug={slug} issueType={issueTypeParam} flow="downstream" />
-                </div>
-              </>
+              // Downstream: execução e entrega de trabalho
+              <div className="mt-4">
+                <WidgetBoard
+                  board="bordo-downstream"
+                  hidden={hiddenWidgets}
+                  nodes={{
+                    "sprint-metrics": <LiveSprintMetrics squadSlug={slug} issueType={issueTypeParam} reference={liveReference} />,
+                    "sprint-capacity": <SprintCapacityBar squadSlug={slug} issueType={issueTypeParam} />,
+                    "wip-aging": data.wipAging ? (
+                      <WipAgingChart wipAging={data.wipAging} percentiles={data.percentiles} badge={updatedLabel(getBordoStatus(slug).squad.updatedAt ?? new Date().toISOString())} />
+                    ) : (
+                      <div className="theme-section flex items-center justify-center">
+                        <p className="text-[11px] t-muted">Nenhum item em andamento no momento.</p>
+                      </div>
+                    ),
+                    burndown: <SprintBurndown squadSlug={slug} issueType={issueTypeParam} />,
+                    // CFD com os status do Downstream já selecionados (sem o Funil, que é do Upstream)
+                    cfd: <FlowBoard squadSlug={slug} issueType={issueTypeParam} flow="downstream" />,
+                  }}
+                />
+              </div>
             )}
           </>
         ) : (
@@ -404,70 +408,45 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
                 <span>Alguns dados foram buscados diretamente do Jira (período anterior a 3 meses). Isso pode ter impactado o tempo de carregamento.</span>
               </div>
             )}
-            {/* Calendário da Release (sprints da release ativa; estado atual do Jira) */}
-            {data.releaseCalendar && (
-              <div className="mt-4">
-                <ReleaseCalendarBar calendar={data.releaseCalendar} />
-              </div>
-            )}
-
+            {/* Visão Geral: gráficos como itens independentes; o motor de layout arruma sem deixar buraco */}
             <div className="mt-4">
-              <KpiCards kpis={data.kpis} squad={slug} availableSprints={availableSprints} isDesignMode={isDesignMode} />
-            </div>
-
-            {/* Design Mode: Cycle Time e Vazão lado a lado; WIP Aging embaixo, na largura toda (sem quebra de contexto) */}
-            {isDesignMode && (
-              <>
-                <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <CycleTimeChart periodMetrics={data.periodMetrics} stakeholderNote={data.stakeholderNote} />
-                  <ThroughputDonuts periodMetrics={data.periodMetrics} />
-                </div>
-                <div className="mt-4">
-                  {data.wipAging ? (
+              <WidgetBoard
+                board={isDesignMode ? "design" : "visao-geral"}
+                hidden={hiddenWidgets}
+                nodes={{
+                  // Calendário da Release (sprints da release ativa; estado atual do Jira)
+                  "release-calendar": data.releaseCalendar ? <ReleaseCalendarBar calendar={data.releaseCalendar} /> : null,
+                  kpis: <KpiCards kpis={data.kpis} squad={slug} availableSprints={availableSprints} isDesignMode={isDesignMode} />,
+                  "cycle-time": <CycleTimeChart periodMetrics={data.periodMetrics} stakeholderNote={data.stakeholderNote} />,
+                  "throughput-vs-cycle-time": <ThroughputVsCycleTime periodMetrics={data.periodMetrics} />,
+                  "throughput-donuts": <ThroughputDonuts periodMetrics={data.periodMetrics} />,
+                  occupation: <OccupationBars periodMetrics={data.periodMetrics} teamSize={displayTeamSize} />,
+                  "flow-efficiency": <FlowEfficiencyBars periodMetrics={data.periodMetrics} />,
+                  // Sem Transbordo (squad que não é de sprint) e sem bugs, não há o que mostrar: o gráfico não ocupa espaço
+                  "quality-spillover":
+                    squad.methodology === "sprint" || data.bugsQuality.length > 0 ? (
+                      <QualitySpilloverCard periodMetrics={data.periodMetrics} bugsQuality={data.bugsQuality} bugCycleTimes={bugCycleTimes} showSpillover={squad.methodology === "sprint"} />
+                    ) : null,
+                  percentiles: <PercentilesBars {...data.percentiles} />,
+                  forecast: <ForecastCards forecast={data.forecast} />,
+                  "evolution-table": <EvolutionTable evolution={data.evolution} periods={data.periods} />,
+                  "wip-aging": data.wipAging ? (
                     <WipAgingChart wipAging={data.wipAging} />
                   ) : (
                     <div className="theme-section flex items-center justify-center py-6">
                       <p className="text-[11px] t-muted">Nenhum item Design em andamento</p>
                     </div>
-                  )}
-                </div>
-              </>
-            )}
-
-            {/* Engineering Mode: Visão Geral (sprints fechadas) */}
-            {!isDesignMode && (
-              <>
-                {/* Progresso da Release fica no Resumo executivo (Computador de Bordo) */}
-                {/* Esquerda: Cycle Time e Vazão por sprint; direita: Vazão × Cycle Time e Ocupação */}
-                <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <CycleTimeChart periodMetrics={data.periodMetrics} stakeholderNote={data.stakeholderNote} />
-                  <ThroughputVsCycleTime periodMetrics={data.periodMetrics} />
-                </div>
-                <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <ThroughputDonuts periodMetrics={data.periodMetrics} />
-                  <OccupationBars periodMetrics={data.periodMetrics} teamSize={displayTeamSize} />
-                </div>
-                <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  {/* Esquerda: Eficiência de fluxo, Confiança de Entrega e Forecast; direita: Transbordo, Qualidade e CT de correção */}
-                  <div className="flex flex-col gap-4">
-                    <FlowEfficiencyBars periodMetrics={data.periodMetrics} />
-                    <PercentilesBars {...data.percentiles} />
-                    <ForecastCards forecast={data.forecast} />
-                  </div>
-                  <QualitySpilloverCard periodMetrics={data.periodMetrics} bugsQuality={data.bugsQuality} bugCycleTimes={bugCycleTimes} showSpillover={squad.methodology === "sprint"} />
-                </div>
-                <div className="mt-4">
-                  <EvolutionTable evolution={data.evolution} periods={data.periods} />
-                </div>
-              </>
-            )}
-
-            {/* Insights (em Design mode, filtrar insights irrelevantes) */}
-            <div className="mt-4">
-              <InsightsGrid insights={isDesignMode
-                ? data.insights.filter((i) => !i.title.match(/R[23]|Feature|Release|Épico|Eficiência|eficiência|gargalo|Ocupação|ocupação/i))
-                : data.insights
-              } />
+                  ),
+                  // Insights (em Design mode, filtrar insights irrelevantes)
+                  insights: (
+                    <InsightsGrid
+                      insights={isDesignMode
+                        ? data.insights.filter((i) => !i.title.match(/R[23]|Feature|Release|Épico|Eficiência|eficiência|gargalo|Ocupação|ocupação/i))
+                        : data.insights}
+                    />
+                  ),
+                }}
+              />
             </div>
           </>
         )}      </div>
