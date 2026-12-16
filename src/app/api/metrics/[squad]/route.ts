@@ -8,6 +8,7 @@ import { buildDashboardFromRaw } from "@/services/metrics-from-raw";
 import { fetchAndSaveSprintPeriod, fetchAndSaveMonthPeriod, ensureWipAndR2, ensureCanceledSubtasks, ensureCompletedRule } from "@/services/s3-sync-on-demand";
 import { resolveCapacitiesForPeriods } from "@/services/capacity-resolver";
 import { getSquadDefaultHours } from "@/services/squad-team";
+import { getMetricRuleVersions } from "@/services/metric-rules";
 
 // Desabilitar cache do Next.js para esta rota (dados dinâmicos)
 export const dynamic = "force-dynamic";
@@ -108,12 +109,13 @@ export async function GET(
       const validPeriods = periodsRaw.filter(Boolean) as import("@/services/s3-raw-storage").RawPeriodData[];
 
       if (validPeriods.length > 0) {
-        const [{ wipRaw, r2Raw }, capacityBySprintId, kanbanHoursPerDay] = await Promise.all([
+        const [{ wipRaw, r2Raw }, capacityBySprintId, kanbanHoursPerDay, ruleVersions] = await Promise.all([
           ensureWipAndR2(squad),
           resolveCapacitiesForPeriods(squad, validPeriods),
           getSquadDefaultHours(squad.slug).catch(() => undefined),
+          getMetricRuleVersions(),
         ]);
-        const data = buildDashboardFromRaw(squad, validPeriods, wipRaw, r2Raw, issueTypes, { capacityBySprintId, kanbanHoursPerDay });
+        const data = buildDashboardFromRaw(squad, validPeriods, wipRaw, r2Raw, issueTypes, { capacityBySprintId, kanbanHoursPerDay, ruleVersions });
         return NextResponse.json({ ...data, _source: "s3-raw" });
       }
     }

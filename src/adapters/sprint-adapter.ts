@@ -38,6 +38,8 @@ import type {
   BurndownPoint,
   R1vsR2Row,
 } from "./types";
+import { rulesAt } from "@/metrics/metric-rules";
+import { getMetricRuleVersions } from "@/services/metric-rules";
 
 /** Squad Sprint sem nenhuma sprint concluída no próprio board (ex.: squad nova, como Fundos). */
 export class NoClosedSprintsError extends Error {
@@ -81,9 +83,12 @@ export async function fetchSprintDashboard(
   const periodMetrics: PeriodMetrics[] = [];
   const allCycleTimes: number[] = [];
   const bugsQuality: import("./types").BugQualityData[] = [];
+  // Regras das métricas com data de vigência: cada sprint usa a vigente na data de início dela (nunca altera o passado)
+  const ruleVersions = await getMetricRuleVersions();
 
   for (const sprint of sprints) {
     const period = sprintToPeriod(sprint);
+    const rules = rulesAt(ruleVersions, sprint.startDate);
     // Usar completeDate (data real de conclusão) em vez de endDate (planejado)
     // Garante que itens concluídos após o endDate planejado sejam capturados
     const effectiveEndDate = sprint.completeDate || sprint.endDate;
@@ -106,7 +111,7 @@ export async function fetchSprintDashboard(
     }));
 
     // Cycle Time P85
-    const cycleTime = calculateCycleTimeP85(issuesWithChangelogs);
+    const cycleTime = calculateCycleTimeP85(issuesWithChangelogs, rules);
     if (cycleTime.issues.length > 0) {
       allCycleTimes.push(...cycleTime.issues.map((i) => i.days));
     }
@@ -116,7 +121,7 @@ export async function fetchSprintDashboard(
 
     // Eficiência de Fluxo (Design usa regra diferente: apenas In Progress = ativo)
     const isDesignMode = issueTypeFilter?.length === 1 && issueTypeFilter[0] === "Design";
-    const flowEfficiency = calculatePeriodFlowEfficiency(issuesWithChangelogs, isDesignMode);
+    const flowEfficiency = calculatePeriodFlowEfficiency(issuesWithChangelogs, isDesignMode, rules);
 
     // Transbordo — filtrar apenas issues comprometidas desde o início da sprint
     // (excluir adicionadas mid-sprint via changelog)
@@ -242,7 +247,7 @@ export async function fetchSprintDashboard(
     flaggedSince: wipFlaggedSince.get(i.key),
     transitions: wipChangelogs.get(i.key) || [],
   }));
-  const wipAging = calculateWipAging(wipWithChangelogs);
+  const wipAging = calculateWipAging(wipWithChangelogs, undefined, undefined, { rules: rulesAt(ruleVersions, new Date()) });
 
   // 7. KPIs
   const kpis = buildKpis(periodMetrics, wipAging);
@@ -293,6 +298,7 @@ async function calculateR1Metrics(
   squad: SquadConfig,
   r1Sprints: SprintData[]
 ): Promise<{ avgCT: number; avgThroughput: number; avgSpillover: number; avgEfficiency: number }> {
+  const ruleVersions = await getMetricRuleVersions();
   let totalCT = 0;
   let ctCount = 0;
   let totalThroughput = 0;
@@ -300,6 +306,7 @@ async function calculateR1Metrics(
   let totalEfficiency = 0;
 
   for (const sprint of r1Sprints) {
+    const rules = rulesAt(ruleVersions, sprint.startDate);
     // Buscar issues concluídas
     const completedIssues = await fetchCompletedIssues(
       squad.project,
@@ -318,14 +325,14 @@ async function calculateR1Metrics(
       key: issue.key,
       transitions: changelogs.get(issue.key) || [],
     }));
-    const ct = calculateCycleTimeP85(issuesWithChangelogs);
+    const ct = calculateCycleTimeP85(issuesWithChangelogs, rules);
     if (ct.p85 !== null) {
       totalCT += ct.p85;
       ctCount++;
     }
 
     // Eficiência
-    const eff = calculatePeriodFlowEfficiency(issuesWithChangelogs);
+    const eff = calculatePeriodFlowEfficiency(issuesWithChangelogs, false, rules);
     totalEfficiency += eff.efficiency;
 
     // Spillover

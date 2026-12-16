@@ -13,6 +13,8 @@ import { getCacheManager } from "@/cache/cache-manager";
 import { fetchUpstreamIssues, type JiraIssue } from "./jira-search";
 import { fetchChangelogsBatch, statusByKey, fetchFlaggedSinceBatch, type StatusTransition } from "./jira-changelog";
 import { isBacklogStatus, isUpstreamStatus, upstreamStatusRank } from "@/config/status-mapping";
+import { isUpstreamWaiting } from "@/metrics/metric-rules";
+import { getMetricRulesAt } from "./metric-rules";
 import { calculateWipAging, findUpstreamStart, type WipAgingResult } from "@/metrics/wip-aging";
 
 const CACHE_TTL_S = 600;
@@ -62,6 +64,11 @@ async function loadUpstream(project: string): Promise<CachedUpstream> {
 export async function fetchUpstreamWip(squad: SquadConfig, typeFilter: (type: string) => boolean): Promise<UpstreamWipResponse> {
   const { columns, issues, fetchedAt } = await loadUpstream(squad.project);
   // Backlog = espera: aparece no gráfico (gargalo), sem contar tempo de fluxo (regra de 09/12/2026)
-  const wip = calculateWipAging(issues.filter((i) => typeFilter(i.issueType)), new Date(), findUpstreamStart, { isWaiting: isBacklogStatus });
+  // WIP Upstream em tempo real: regra vigente hoje (status de início da contagem configurável, padrão Business Definition)
+  const rules = await getMetricRulesAt(new Date());
+  const wip = calculateWipAging(issues.filter((i) => typeFilter(i.issueType)), new Date(), findUpstreamStart, {
+    isWaiting: (s) => isUpstreamWaiting(s, rules.wipAging.upstreamStartStatus),
+    rules,
+  });
   return { wip, columns, fetchedAt };
 }

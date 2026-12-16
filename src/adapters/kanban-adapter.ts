@@ -30,6 +30,8 @@ import type {
   BurndownPoint,
   R1vsR2Row,
 } from "./types";
+import { rulesAt } from "@/metrics/metric-rules";
+import { getMetricRuleVersions } from "@/services/metric-rules";
 
 /**
  * Gera períodos mensais para squads Kanban.
@@ -128,7 +130,11 @@ export async function fetchKanbanDashboard(
   const periodMetrics: PeriodMetrics[] = [];
   const allCycleTimes: number[] = [];
 
+  // Regras das métricas com data de vigência: cada janela usa a vigente na data de início dela
+  const ruleVersions = await getMetricRuleVersions();
+
   for (const period of periods) {
+    const rules = rulesAt(ruleVersions, period.startDate);
     // OTIMIZADO: Buscar issues COM changelogs inline
     let completedWithCL = await fetchCompletedIssuesWithChangelogs(
       squad.project,
@@ -150,7 +156,7 @@ export async function fetchKanbanDashboard(
     }));
 
     // Cycle Time P85
-    const cycleTime = calculateCycleTimeP85(issuesWithChangelogs);
+    const cycleTime = calculateCycleTimeP85(issuesWithChangelogs, rules);
     if (cycleTime.issues.length > 0) {
       allCycleTimes.push(...cycleTime.issues.map((i) => i.days));
     }
@@ -160,7 +166,7 @@ export async function fetchKanbanDashboard(
 
     // Eficiência de Fluxo (Design usa regra diferente: apenas In Progress = ativo)
     const isDesignMode = issueTypeFilter?.length === 1 && issueTypeFilter[0] === "Design";
-    const flowEfficiency = calculatePeriodFlowEfficiency(issuesWithChangelogs, isDesignMode);
+    const flowEfficiency = calculatePeriodFlowEfficiency(issuesWithChangelogs, isDesignMode, rules);
 
     // Ocupação (regra: max entre soma subtasks filhas vs estimate da Standard Issue)
     let standardEstimates = await fetchStandardIssuesWithEstimates(
@@ -224,7 +230,7 @@ export async function fetchKanbanDashboard(
     flaggedSince: wipFlaggedSince.get(i.key),
     transitions: wipChangelogs.get(i.key) || [],
   }));
-  const wipAging = calculateWipAging(wipWithChangelogs);
+  const wipAging = calculateWipAging(wipWithChangelogs, undefined, undefined, { rules: rulesAt(ruleVersions, new Date()) });
 
   // 4. Progresso da Release ativa (dinâmico)
   const projectVersions = await fetchProjectVersions("EP");

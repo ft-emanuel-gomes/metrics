@@ -2,19 +2,12 @@ import { NextRequest } from "next/server";
 import { actorOf, requireAdmin } from "@/services/auth-session";
 import { cancelScheduledGlobalHours, getGlobalSettings, scheduleGlobalHours } from "@/services/squad-team";
 import { refreshEditableSprintCapacity } from "@/services/capacity-resolver";
-import { fetchActiveSprint } from "@/services/jira-sprints";
+import { activeSprintStarts } from "@/services/active-sprints";
 import { listSquads } from "@/services/squad-registry";
 import { brtDate, HoursScheduleError, minEffectiveFrom } from "@/metrics/hours-schedule";
 import { badRequest, errorResponse, json } from "@/services/admin-api";
 
 export const dynamic = "force-dynamic";
-
-/** Início das sprints vigentes de todas as squads de sprint (a vigência não pode ser anterior). */
-async function activeSprintStarts(): Promise<string[]> {
-  const squads = (await listSquads()).filter((s) => s.methodology === "sprint");
-  const actives = await Promise.all(squads.map((s) => fetchActiveSprint(s.boardId).catch(() => null)));
-  return actives.filter((a): a is NonNullable<typeof a> => !!a).map((a) => a.startDate);
-}
 
 async function payload() {
   const [settings, starts] = await Promise.all([getGlobalSettings(), activeSprintStarts()]);

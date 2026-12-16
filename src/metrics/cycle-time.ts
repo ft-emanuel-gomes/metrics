@@ -1,5 +1,6 @@
 import { StatusTransition } from "@/services/jira-changelog";
-import { CYCLE_TIME_END_STATUSES, isCommittedStatus, isPreFlowStatus, isTodoStatus } from "@/config/status-mapping";
+import { CYCLE_TIME_END_STATUSES } from "@/config/status-mapping";
+import { DEFAULT_RULES, isBeforeStart, isCommitted, type MetricRules } from "./metric-rules";
 import { calculateP85 } from "./percentile";
 import { calendarDaysBetween } from "@/lib/utils";
 
@@ -41,7 +42,9 @@ export function calculateIssueCycleTime(
   issueKey: string,
   transitions: StatusTransition[],
   /** Data de criação da issue (início quando o card nasceu no fluxo ou nunca passou por ele) */
-  created?: string
+  created?: string,
+  /** Regras vigentes (status de início do Cycle Time); sem elas, o padrão (Em Progresso) */
+  rules: MetricRules = DEFAULT_RULES
 ): IssueCycleTime | null {
   if (transitions.length === 0) return null;
 
@@ -59,12 +62,14 @@ export function calculateIssueCycleTime(
   // Início = ponto de compromisso (regra de 09/12/2026): primeira entrada em Em Progresso ou em qualquer status depois
   // dele (mesma regra do WIP Aging, findFlowStart). Voltar para To Do ou para antes do fluxo zera e a contagem
   // recomeça na próxima entrada em Em Progresso. Card criado já em Em Progresso (ou depois) começa na criação.
-  const bornCommitted = isCommittedStatus(transitions[0].fromStatus);
+  // O status de início é configurável (regras das métricas, 16/12/2026): entrada nele ou em qualquer status depois.
+  const startStatus = rules.cycleTime.startStatus;
+  const bornCommitted = isCommitted(transitions[0].fromStatus, startStatus);
   let startDate: string | null = bornCommitted ? created ?? null : null;
   for (let i = 0; i < endIdx; i++) {
     const t = transitions[i];
-    if (isPreFlowStatus(t.toStatus) || isTodoStatus(t.toStatus)) startDate = null;
-    else if (startDate === null && isCommittedStatus(t.toStatus)) startDate = t.timestamp;
+    if (isBeforeStart(t.toStatus, startStatus)) startDate = null;
+    else if (startDate === null && isCommitted(t.toStatus, startStatus)) startDate = t.timestamp;
   }
   // Nunca passou por Em Progresso (ex.: To Do → Concluído, Backlog → Concluído): o compromisso é a própria conclusão,
   // e o card conta com o mínimo de 1 dia (todos os concluídos entram no Cycle Time)
@@ -93,12 +98,13 @@ export function calculateIssueCycleTime(
  * - P85 calculado com PERCENTILE.INC + CEILING
  */
 export function calculateCycleTimeP85(
-  issuesWithChangelogs: { key: string; transitions: StatusTransition[]; created?: string }[]
+  issuesWithChangelogs: { key: string; transitions: StatusTransition[]; created?: string }[],
+  rules: MetricRules = DEFAULT_RULES
 ): CycleTimePeriodResult {
   const validIssues: IssueCycleTime[] = [];
 
   for (const issue of issuesWithChangelogs) {
-    const ct = calculateIssueCycleTime(issue.key, issue.transitions, issue.created);
+    const ct = calculateIssueCycleTime(issue.key, issue.transitions, issue.created, rules);
     if (ct !== null) {
       validIssues.push(ct);
     }

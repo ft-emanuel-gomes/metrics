@@ -1,6 +1,7 @@
 import { StatusTransition } from "@/services/jira-changelog";
 import { calendarDaysBetween } from "@/lib/utils";
-import { isCommittedStatus, isPreFlowStatus, isTodoStatus, isUpstreamStatus } from "@/config/status-mapping";
+import { isTodoStatus } from "@/config/status-mapping";
+import { DEFAULT_RULES, isBeforeStart, isCommitted, isDownstreamWaiting, isUpstreamCounted, type MetricRules } from "./metric-rules";
 import type { KpiItem } from "@/adapters/types";
 
 /**
@@ -137,14 +138,16 @@ const AGING_BUCKETS_DEF = [
  * - Cards que nasceram já em Em Progresso (ou depois): o início é a data de criação.
  * - Sem transições e sem data de criação: retorna null (o chamador usa a última transição como fallback).
  */
-export function findFlowStart(transitions: StatusTransition[], created?: string): string | null {
-  const bornCommitted = transitions.length > 0 && isCommittedStatus(transitions[0].fromStatus);
+export function findFlowStart(transitions: StatusTransition[], created?: string, rules: MetricRules = DEFAULT_RULES): string | null {
+  // O status de início é configurável (regras das métricas, 16/12/2026); padrão: Em Progresso
+  const startStatus = rules.wipAging.downstreamStartStatus;
+  const bornCommitted = transitions.length > 0 && isCommitted(transitions[0].fromStatus, startStatus);
   let start: string | null = bornCommitted && created ? created : null;
   let enteredFlow = start !== null;
   for (const t of transitions) {
-    if (isPreFlowStatus(t.toStatus) || isTodoStatus(t.toStatus)) {
-      start = null; // voltou para To Do ou para antes do fluxo: a próxima entrada em Em Progresso recomeça a contagem
-    } else if (start === null && isCommittedStatus(t.toStatus)) {
+    if (isBeforeStart(t.toStatus, startStatus)) {
+      start = null; // voltou para antes do status de início: a próxima entrada nele (ou depois) recomeça a contagem
+    } else if (start === null && isCommitted(t.toStatus, startStatus)) {
       start = t.timestamp;
       enteredFlow = true;
     }
@@ -162,11 +165,14 @@ export function findFlowStart(transitions: StatusTransition[], created?: string)
  * entrar vindo do Backlog conta da entrada; sair para o fluxo (To Do, In Progress...) ou voltar ao Backlog e entrar
  * de novo recomeça a contagem. Card que nasceu no Upstream e nunca saiu dele conta da data de criação.
  */
-export function findUpstreamStart(transitions: StatusTransition[], created?: string): string | null {
-  const bornInUpstream = transitions.length === 0 || isUpstreamStatus(transitions[0].fromStatus);
+export function findUpstreamStart(transitions: StatusTransition[], created?: string, rules: MetricRules = DEFAULT_RULES): string | null {
+  // Contado = do status de início configurado (padrão: Business Definition) até Selecionado para Desenvolvimento
+  const from = rules.wipAging.upstreamStartStatus;
+  const counted = (status: string) => isUpstreamCounted(status, from);
+  const bornInUpstream = transitions.length === 0 || counted(transitions[0].fromStatus);
   let start: string | null = bornInUpstream && created ? created : null;
   for (const t of transitions) {
-    if (isUpstreamStatus(t.toStatus) && !isUpstreamStatus(t.fromStatus)) start = t.timestamp;
+    if (counted(t.toStatus) && !counted(t.fromStatus)) start = t.timestamp;
   }
   return start;
 }
@@ -181,9 +187,10 @@ export function findUpstreamStart(transitions: StatusTransition[], created?: str
 export function calculateIssueAging(
   transitions: StatusTransition[],
   referenceDate: Date,
-  created?: string
+  created?: string,
+  rules: MetricRules = DEFAULT_RULES
 ): number {
-  const start = findFlowStart(transitions, created);
+  const start = findFlowStart(transitions, created, rules);
   if (start) return Math.max(0, calendarDaysBetween(new Date(start), referenceDate));
   // Fallback (dado antigo sem criação e sem transição de início): tempo no status atual
   if (transitions.length === 0) return 0;
@@ -200,13 +207,18 @@ export function calculateWipAging(
   issues: { key: string; summary: string; status: string; created?: string; flagged?: boolean; flaggedSince?: string; transitions: StatusTransition[] }[],
   referenceDate: Date = new Date(),
   /** Início da contagem: entrada no fluxo (WIP Aging, padrão) ou última entrada no Upstream (findUpstreamStart). */
-  startOf: (transitions: StatusTransition[], created?: string) => string | null = findFlowStart,
-  /** isWaiting = status de espera, mostrado sem contar tempo de fluxo (padrão do WIP Aging: To Do). */
-  opts: { isWaiting?: (status: string) => boolean } = {}
+  startOf: (transitions: StatusTransition[], created?: string, rules?: MetricRules) => string | null = findFlowStart,
+  /**
+   * isWaiting = status de espera, mostrado sem contar tempo de fluxo (padrão do WIP Aging: os status antes do status
+   * de início, ex.: To Do). rules = regras vigentes (status de início do WIP Aging); sem elas, o padrão.
+   */
+  opts: { isWaiting?: (status: string) => boolean; rules?: MetricRules } = {}
 ): WipAgingResult {
-  // Status de ESPERA (WIP Aging: To Do; WIP Upstream: Backlog): o card aparece no gráfico para mostrar o gargalo,
-  // mas o tempo nele NÃO é tempo de fluxo. Fica fora de totalWip, buckets, P85 e KPI (lista à parte: waiting).
-  const isWaiting = opts.isWaiting ?? (startOf === findFlowStart ? isTodoStatus : () => false);
+  const rules = opts.rules ?? DEFAULT_RULES;
+  // Status de ESPERA (WIP Aging: antes do status de início, ex.: To Do; WIP Upstream: antes do início, ex.: Backlog): o
+  // card aparece no gráfico para mostrar o gargalo, mas o tempo nele NÃO é tempo de fluxo. Fica fora de totalWip,
+  // buckets, P85 e KPI (lista à parte: waiting).
+  const isWaiting = opts.isWaiting ?? (startOf === findFlowStart ? (s: string) => isDownstreamWaiting(s, rules.wipAging.downstreamStartStatus) : () => false);
   const waiting = issues.filter((i) => isWaiting(i.status)).map((i) => waitingAging(i, referenceDate));
   waiting.sort((a, b) => b.daysInCurrentStatus - a.daysInCurrentStatus);
   issues = issues.filter((i) => !isWaiting(i.status));
@@ -225,10 +237,10 @@ export function calculateWipAging(
 
   // Calcular aging de cada issue
   const issuesWithAging: WipIssueAging[] = issues.map((issue) => {
-    const flowStart = startOf(issue.transitions, issue.created);
+    const flowStart = startOf(issue.transitions, issue.created, rules);
     const agingDays =
       startOf === findFlowStart
-        ? calculateIssueAging(issue.transitions, referenceDate, issue.created)
+        ? calculateIssueAging(issue.transitions, referenceDate, issue.created, rules)
         : flowStart
           ? Math.max(0, calendarDaysBetween(new Date(flowStart), referenceDate))
           : 0;

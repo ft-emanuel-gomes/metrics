@@ -13,6 +13,7 @@ import { calculateCycleTimeP85, generateCycleTimeNote } from "@/metrics/cycle-ti
 import { calculateThroughput } from "@/metrics/throughput";
 import { calculatePeriodFlowEfficiency } from "@/metrics/flow-efficiency";
 import { calculateSpillover } from "@/metrics/spillover";
+import { rulesAt, type RulesVersion } from "@/metrics/metric-rules";
 import { calculateOccupation, calculateOccupationWithCapacity, type ResolvedOccupationCapacity } from "@/metrics/occupation";
 import { calculateR2Progress } from "@/metrics/r2-progress";
 import { calculateForecast } from "@/metrics/forecast";
@@ -70,6 +71,11 @@ export function buildDashboardFromRaw(
     capacityBySprintId?: Map<number, ResolvedOccupationCapacity>;
     /** Horas por dia da squad para as janelas Kanban */
     kanbanHoursPerDay?: number;
+    /**
+     * Versões das regras das métricas (Central Administrativa). Cada período usa a regra vigente na data de início
+     * dele (a regra nunca altera o passado); o WIP Aging, a vigente hoje. Sem elas, o padrão.
+     */
+    ruleVersions?: RulesVersion[];
   } = {}
 ): DashboardData {
   // Ordenar períodos cronologicamente (garante KPIs current/previous corretos)
@@ -94,8 +100,11 @@ export function buildDashboardFromRaw(
       created: issue.created,
     }));
 
+    // Regras das métricas vigentes na data de início do período
+    const rules = rulesAt(options.ruleVersions ?? [], raw.period.startDate);
+
     // Cycle Time P85
-    const cycleTime = calculateCycleTimeP85(issuesWithChangelogs);
+    const cycleTime = calculateCycleTimeP85(issuesWithChangelogs, rules);
     if (cycleTime.issues.length > 0) {
       allCycleTimes.push(...cycleTime.issues.map((i) => i.days));
     }
@@ -105,7 +114,7 @@ export function buildDashboardFromRaw(
 
     // Eficiência de Fluxo (Design usa regra diferente: apenas In Progress = ativo)
     const isDesignMode = issueTypeFilter?.length === 1 && issueTypeFilter[0] === "Design";
-    const flowEfficiency = calculatePeriodFlowEfficiency(issuesWithChangelogs, isDesignMode);
+    const flowEfficiency = calculatePeriodFlowEfficiency(issuesWithChangelogs, isDesignMode, rules);
 
     // Transbordo (sprint only)
     let spillover;
@@ -149,6 +158,7 @@ export function buildDashboardFromRaw(
       bugKeys: raw.bugs.map((b) => b.key),
       subBugKeys: raw.subBugs.map((b) => b.key),
       createdByKey: Object.fromEntries([...raw.bugs, ...raw.subBugs].map((b) => [b.key, b.created])),
+      periodStart: raw.period.startDate,
     });
 
     periodMetrics.push({
@@ -177,7 +187,7 @@ export function buildDashboardFromRaw(
     });
   }
   const wipAging = wipFiltered.length > 0
-    ? calculateWipAging(wipFiltered)
+    ? calculateWipAging(wipFiltered, undefined, undefined, { rules: rulesAt(options.ruleVersions ?? [], new Date()) })
     : undefined;
 
   // R2 Progress

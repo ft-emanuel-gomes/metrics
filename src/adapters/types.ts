@@ -109,6 +109,8 @@ export interface BugQualityData {
   subBugKeys: string[];
   /** Data de criação de cada defeito (início do CT de correção quando não passou pelo fluxo) */
   createdByKey?: Record<string, string>;
+  /** Início do período (para a regra de Cycle Time vigente nele); ausente = regra de hoje */
+  periodStart?: string;
 }
 
 /**

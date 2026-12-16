@@ -8,6 +8,7 @@ import { BORDER, Section, api } from "./admin-ui";
 import { SquadsPanel, ValueStreamsPanel } from "./SquadRegistryPanels";
 import { ApuracaoAccessPanel } from "./ApuracaoAccessPanel";
 import { AccessLogPanel } from "./AccessLogPanel";
+import { MetricRulesPanel } from "./MetricRulesPanel";
 import type { TeamMember } from "@/services/squad-team";
 
 export interface SquadOption {
@@ -27,7 +28,7 @@ interface JiraPersonView {
 
 const fmt = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
-type Tab = "capacidade" | "squads" | "value-streams" | "apuracao" | "gerais" | "logs";
+type Tab = "capacidade" | "squads" | "value-streams" | "apuracao" | "gerais" | "regras" | "logs";
 
 /** Abas da Central Administrativa: Capacidade e Configurações gerais (Entrega 1); Squads e Value streams (Entrega 2). */
 export default function AdminCentral({ squads: initialSquads, initialSquad }: { squads: SquadOption[]; initialSquad?: string }) {
@@ -64,6 +65,7 @@ export default function AdminCentral({ squads: initialSquads, initialSquad }: { 
           { id: "value-streams", label: "Value streams" },
           { id: "apuracao", label: "Acesso à Apuração" },
           { id: "gerais", label: "Configurações gerais" },
+          { id: "regras", label: "Regras das métricas" },
           { id: "logs", label: "Logs e acessos" },
         ].map((t) => (
           <button
@@ -104,6 +106,7 @@ export default function AdminCentral({ squads: initialSquads, initialSquad }: { 
       {tab === "value-streams" && <ValueStreamsPanel onChanged={onRegistryChanged} />}
       {tab === "apuracao" && <ApuracaoAccessPanel />}
       {tab === "gerais" && <GlobalSettingsPanel />}
+      {tab === "regras" && <MetricRulesPanel />}
       {tab === "logs" && <AccessLogPanel />}
     </div>
   );

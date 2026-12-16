@@ -9,6 +9,7 @@ import { buildDashboardFromRaw } from "@/services/metrics-from-raw";
 import { fetchAndSaveSprintPeriod, fetchAndSaveMonthPeriod, ensureWipAndR2, ensureCanceledSubtasks, ensureCompletedRule } from "@/services/s3-sync-on-demand";
 import { resolveCapacitiesForPeriods } from "@/services/capacity-resolver";
 import { getSquadDefaultHours } from "@/services/squad-team";
+import { getMetricRuleVersions } from "@/services/metric-rules";
 
 /** Tipos de issue padrão do dashboard (quando não há filtro explícito). */
 export const DEFAULT_ISSUE_TYPES = ["História", "Bug", "Task", "Tech Debt"];
@@ -98,13 +99,15 @@ export async function loadDashboardData(squad: SquadConfig, options: DashboardDa
     );
     const validPeriods = await withSprintNames(squad, periodsRaw.filter(Boolean) as RawPeriodData[]);
     if (validPeriods.length > 0) {
-      const [{ wipRaw, r2Raw }, capacityBySprintId, kanbanHoursPerDay] = await Promise.all([
+      const [{ wipRaw, r2Raw }, capacityBySprintId, kanbanHoursPerDay, ruleVersions] = await Promise.all([
         ensureWipAndR2(squad),
         // Capacidade por integrante das sprints concluídas (Ocupação)
         resolveCapacitiesForPeriods(squad, validPeriods),
         getSquadDefaultHours(squad.slug).catch(() => undefined),
+        // Regras das métricas com data de vigência (cada sprint usa a vigente na data de início dela)
+        getMetricRuleVersions(),
       ]);
-      data = buildDashboardFromRaw(squad, validPeriods, wipRaw, r2Raw, issueTypeFilter, { capacityBySprintId, kanbanHoursPerDay });
+      data = buildDashboardFromRaw(squad, validPeriods, wipRaw, r2Raw, issueTypeFilter, { capacityBySprintId, kanbanHoursPerDay, ruleVersions });
     }
   }
 

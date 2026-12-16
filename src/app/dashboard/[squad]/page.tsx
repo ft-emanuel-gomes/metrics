@@ -37,6 +37,7 @@ import { refreshReleaseSprints } from "@/services/release-calendar-sync";
 import { fetchProjectVersions } from "@/services/jira-versions";
 import { formatReleaseLabel } from "@/lib/release-calendar";
 import { fetchBugCycleTimes, type BugCycleTimePeriod } from "@/services/bug-cycle-time";
+import { getMetricRuleVersions } from "@/services/metric-rules";
 import PercentilesBars from "@/components/dashboard/PercentilesBars";
 import ForecastCards from "@/components/dashboard/ForecastCards";
 import EvolutionTable from "@/components/dashboard/EvolutionTable";
@@ -139,7 +140,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
       // Regra: com sprint vigente, o Computador de Bordo já funciona (tempo real); a Visão Geral volta após a 1ª sprint concluída
       if (!isLive) redirect(`/dashboard/${encodeURIComponent(slug)}?view=bordo`);
       const { wipRaw, r2Raw } = await ensureWipAndR2(squad);
-      data = buildDashboardFromRaw(squad, [], wipRaw, r2Raw, issueTypeFilter);
+      data = buildDashboardFromRaw(squad, [], wipRaw, r2Raw, issueTypeFilter, { ruleVersions: await getMetricRuleVersions() });
       noClosedSprints = true;
     } else if (error instanceof NoClosedSprintsError) {
       // Squad sem sprint concluída no próprio board (ex.: squad nova). Sprints de outro projeto não contam.

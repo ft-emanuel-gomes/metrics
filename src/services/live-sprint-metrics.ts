@@ -9,6 +9,7 @@ import { calculateCycleTimeP85 } from "@/metrics/cycle-time";
 import { calculateThroughput, type ThroughputPeriodResult } from "@/metrics/throughput";
 import { calculatePeriodFlowEfficiency } from "@/metrics/flow-efficiency";
 import { CYCLE_TIME_END_STATUSES } from "@/config/status-mapping";
+import { getMetricRulesAt } from "./metric-rules";
 
 const BRT_OFFSET_MS = 3 * 3_600_000;
 
@@ -96,6 +97,8 @@ export async function fetchLiveSprintMetrics(
 
   const nowMs = Date.now();
   const startMs = await resolveWindowStartMs(squad.boardId, active);
+  // Regras das métricas vigentes na data de início da sprint (a regra nunca altera uma sprint em andamento)
+  const rules = await getMetricRulesAt(active.startDate);
   const sprintOut = { id: active.id, name: (await getSprintNamer())(active.name, active.startDate), startDate: active.startDate, endDate: active.endDate };
 
   // Regra full (sprints iniciadas a partir de 01/12/2026, src/metrics/sprint-scope.ts): só os cards da sprint,
@@ -105,8 +108,8 @@ export async function fetchLiveSprintMetrics(
     // Design fora de sprint também conta (Design não é planejado em sprint)
     const design = await fetchDesignOutsideSprint(squad.project, startMs, nowMs + 60_000, new Set(inSprint.map((i) => i.key)), false);
     const scoped = [...inSprint, ...design].filter((i) => !typeFilter || typeFilter(i.issueType));
-    const ct = calculateCycleTimeP85(scoped);
-    const eff = calculatePeriodFlowEfficiency(scoped.map((i) => ({ key: i.key, transitions: i.transitions, issueType: i.issueType })));
+    const ct = calculateCycleTimeP85(scoped, rules);
+    const eff = calculatePeriodFlowEfficiency(scoped.map((i) => ({ key: i.key, transitions: i.transitions, issueType: i.issueType })), false, rules);
     return {
       sprint: sprintOut,
       state: "active",
@@ -164,8 +167,8 @@ export async function fetchLiveSprintMetrics(
     });
   }
 
-  const ct = calculateCycleTimeP85(issues);
-  const eff = calculatePeriodFlowEfficiency(issues.map((i) => ({ key: i.key, transitions: i.transitions, issueType: i.issueType })));
+  const ct = calculateCycleTimeP85(issues, rules);
+  const eff = calculatePeriodFlowEfficiency(issues.map((i) => ({ key: i.key, transitions: i.transitions, issueType: i.issueType })), false, rules);
   return {
     sprint: { id: active.id, name: (await getSprintNamer())(active.name, active.startDate), startDate: active.startDate, endDate: active.endDate },
     state: "active",

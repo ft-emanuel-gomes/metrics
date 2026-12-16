@@ -1,16 +1,8 @@
 import { StatusTransition } from "@/services/jira-changelog";
-import { ACTIVE_STATES, WAIT_STATES } from "@/config/status-mapping";
+import { DEFAULT_RULES, efficiencyClassOf, type MetricRules } from "./metric-rules";
 
-// Design issues: apenas "In Progress" é ativo, "Design Review" é espera
-const DESIGN_ACTIVE_STATES = new Set(["In Progress", "Em Progresso", "Em Desenvolvimento"]);
-const DESIGN_WAIT_STATES = new Set([
-  "To Do", "A Fazer", "Pendente",
-  "Design Review",  // Para Design, revisão é ESPERA (não produtivo)
-  "Code Review", "Revisão de Código",
-  "Waiting for Test", "Aguardando Teste",
-  "Waiting for Delivery", "Aguardando Implantação", "Aguardando Deploy",
-  "Test", "Em Teste", "Testing",
-]);
+// Quais status são Ativos ou de Espera é configurável (regras das métricas, 16/12/2026), em dois perfis: Engenharia e
+// Design. Padrão do Design: apenas In Progress é ativo; Design Review e Test são espera.
 
 /**
  * Resultado de eficiência de fluxo para uma issue individual.
@@ -57,12 +49,12 @@ export interface FlowEfficiencyResult {
 export function calculateIssueFlowEfficiency(
   issueKey: string,
   transitions: StatusTransition[],
-  isDesign: boolean = false
+  isDesign: boolean = false,
+  rules: MetricRules = DEFAULT_RULES
 ): IssueFlowEfficiency | null {
   if (transitions.length < 2) return null;
 
-  const activeSet = isDesign ? DESIGN_ACTIVE_STATES : ACTIVE_STATES;
-  const waitSet = isDesign ? DESIGN_WAIT_STATES : WAIT_STATES;
+  const lists = isDesign ? rules.efficiency.design : rules.efficiency.engineering;
 
   let activeTimeMs = 0;
   let waitTimeMs = 0;
@@ -78,23 +70,13 @@ export function calculateIssueFlowEfficiency(
 
     if (duration <= 0) continue;
 
-    const targetStatus = current.toStatus;
-
-    if (activeSet.has(targetStatus)) {
-      activeTimeMs += duration;
-    } else if (waitSet.has(targetStatus)) {
-      waitTimeMs += duration;
-    }
-    // Estados ignorados (Cancelado, Backlog, etc.) não somam em nenhum
+    const kind = efficiencyClassOf(current.toStatus, lists);
+    if (kind === "active") activeTimeMs += duration;
+    else if (kind === "wait") waitTimeMs += duration;
+    // Estados fora das listas (Cancelado, Backlog, etc.) não somam em nenhum
   }
 
-  // Para a última transição, considerar o tempo até agora se não for "done"
-  const lastTransition = transitions[transitions.length - 1];
-  if (activeSet.has(lastTransition.toStatus)) {
-    // Se a última transição foi para um estado ativo e a issue está concluída,
-    // não deveria chegar aqui (a última seria → Concluído)
-    // Mas por segurança, não adicionamos tempo extra
-  }
+  // Última transição: a issue está concluída (a última seria → Concluído); não se soma tempo extra.
 
   const totalTime = activeTimeMs + waitTimeMs;
   if (totalTime === 0) return null;
@@ -115,13 +97,14 @@ export function calculateIssueFlowEfficiency(
  */
 export function calculatePeriodFlowEfficiency(
   issuesWithChangelogs: { key: string; transitions: StatusTransition[]; issueType?: string }[],
-  isDesignMode: boolean = false
+  isDesignMode: boolean = false,
+  rules: MetricRules = DEFAULT_RULES
 ): FlowEfficiencyPeriodResult {
   const results: IssueFlowEfficiency[] = [];
 
   for (const issue of issuesWithChangelogs) {
     const isDesign = isDesignMode || issue.issueType === "Design";
-    const eff = calculateIssueFlowEfficiency(issue.key, issue.transitions, isDesign);
+    const eff = calculateIssueFlowEfficiency(issue.key, issue.transitions, isDesign, rules);
     if (eff !== null) {
       results.push(eff);
     }
