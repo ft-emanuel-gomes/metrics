@@ -2,12 +2,13 @@
  * Integrantes da squad e horas por dia (Central Administrativa), guardados no S3.
  * - config/settings.json: horas por dia padrão global (inicialmente 6h), com histórico por data de vigência
  *   (cada sprint usa o valor vigente na data de início dela; ver src/metrics/hours-schedule.ts).
- * - config/team/{slug}.json: integrantes vinculados (pelo accountId do Jira) e horas por dia da squad.
+ * - config/team/{slug}.json: integrantes vinculados (pelo accountId do Jira).
  *
  * Regras de negócio:
  * - Desvincular é lógico (removedAt): o histórico das sprints já salvas continua com a pessoa.
  * - Uma pessoa pode estar em mais de uma squad (cada squad tem o seu arquivo).
- * - Horas por dia: integrante (ajuste na sprint) → squad → global.
+ * - Horas por dia: UM valor global para todas as squads (16/12/2026). Não existe mais valor da squad nem ajuste por
+ *   integrante; um `hoursPerDay` antigo no arquivo da squad é ignorado.
  */
 
 import { readConfig, updateConfig, type Audited } from "./config-store";
@@ -44,8 +45,6 @@ export interface TeamMember {
 }
 
 export interface SquadTeam {
-  /** Horas por dia da squad; ausente = padrão global */
-  hoursPerDay?: number;
   members: TeamMember[];
 }
 
@@ -110,10 +109,9 @@ export function activeMembers(team: SquadTeam): TeamMember[] {
   return team.members.filter((m) => !m.removedAt);
 }
 
-/** Horas por dia padrão da squad (squad → global vigente na data; sem data, hoje). */
-export async function getSquadDefaultHours(slug: string, date?: string | Date | null): Promise<number> {
-  const [team, globalHours] = await Promise.all([getSquadTeam(slug), getGlobalHoursAt(date)]);
-  return team.hoursPerDay ?? globalHours;
+/** Horas por dia da squad = o valor global vigente na data (sem data, hoje). O parâmetro `slug` fica por compatibilidade. */
+export async function getSquadDefaultHours(_slug: string, date?: string | Date | null): Promise<number> {
+  return getGlobalHoursAt(date);
 }
 
 /** Vincula uma pessoa do Jira à squad (ou revincula, se tinha sido desvinculada). */
@@ -149,23 +147,6 @@ export async function removeTeamMember(slug: string, accountId: string, actor: s
       const target = cur.members.find((m) => m.accountId === accountId && !m.removedAt);
       if (!target) return undefined;
       return { ...cur, members: cur.members.map((m) => (m === target ? { ...m, removedAt: now, removedBy: actor } : m)) };
-    },
-    { actor }
-  );
-  return (res as SquadTeam | null) ?? { members: [] };
-}
-
-/** Define (ou limpa, com null) as horas por dia da squad. */
-export async function setSquadHoursPerDay(slug: string, hours: number | null, actor: string): Promise<SquadTeam> {
-  const value = hours === null ? undefined : validateHoursPerDay(hours);
-  const res = await updateConfig<SquadTeam>(
-    teamKey(slug),
-    (cur) => {
-      const team: SquadTeam = cur ?? { members: [] };
-      const next: SquadTeam = { ...team };
-      if (value === undefined) delete next.hoursPerDay;
-      else next.hoursPerDay = value;
-      return next;
     },
     { actor }
   );

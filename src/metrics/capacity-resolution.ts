@@ -12,6 +12,7 @@
  *    d. senão → teamSize da squad × horas padrão × dias (igual a hoje).
  * Nos casos 3a e 3c a configuração é materializada (gravada automaticamente), para congelar o histórico quando
  * a sprint for concluída.
+ * Horas por dia (16/12/2026): só o valor global; a atuação (função) de cada integrante é herdada junto com o %.
  * Atuação somando as squads (cross-squad-allocation.ts), opção 1 de 09/12/2026: nada é cortado automaticamente.
  * Só o integrante NOVO na herança (3a) entra com o disponível (100% − o que ele tem nas outras squads no mesmo
  * período). Quem passa de 100% é sinalizado no editor; o limite vale ao salvar.
@@ -94,12 +95,17 @@ export function decideSprintCapacity(input: CapacityDecisionInput): CapacityDeci
   // 1. Configuração por integrante salva
   if (input.own) {
     const { days, manual } = daysOf(input.own.businessDays ?? input.legacy?.businessDays);
+    // Regra de 16/12/2026: as horas por dia são só o valor global (sem ajuste por integrante). Sprint editável usa o
+    // valor vigente na data de início dela; a concluída mantém o que foi gravado na época (histórico).
+    const members = input.editable
+      ? input.own.members.map((m) => ({ ...m, hoursPerDay: input.defaultHoursPerDay, hoursOverride: false }))
+      : input.own.members;
     return {
-      ...computeCapacity(input.own.members, days),
+      ...computeCapacity(members, days),
       source: input.own.source,
       inheritedFromSprintId: input.own.inheritedFromSprintId,
       businessDaysManual: manual,
-      members: input.own.members,
+      members,
     };
   }
 

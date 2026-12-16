@@ -31,7 +31,8 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 }
 
 /**
- * PUT { businessDays?: number | null, members: [{ accountId, allocationPct, hoursPerDay?: number | null }] }
+ * PUT { businessDays?: number | null, members: [{ accountId, allocationPct, role?: "qa" | "frontend" | "mobile" | "backend" | null }] }
+ * As horas por dia são sempre o valor global (não são enviadas).
  * Ajuste da sprint vigente ou da próxima (grava como "ajustada"; a sprint seguinte herda dela).
  */
 export async function PUT(request: NextRequest, { params }: Ctx) {

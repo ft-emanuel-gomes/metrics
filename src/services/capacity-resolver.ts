@@ -18,7 +18,7 @@ import {
   type LegacyCapacityEntry,
   type SprintCapacityConfig,
 } from "@/metrics/capacity-resolution";
-import { refreshSprintCapacity, validateAllocationPct, validateHoursPerDay, type SprintMemberCapacity } from "@/metrics/capacity";
+import { refreshSprintCapacity, validateActingRole, validateAllocationPct, type ActingRole, type SprintMemberCapacity } from "@/metrics/capacity";
 import { availablePct, capToAvailable, describeElsewhere, sprintsOverlap, type ElsewhereAllocation } from "@/metrics/cross-squad-allocation";
 import { listSquads } from "./squad-registry";
 import { getCacheManager } from "@/cache/cache-manager";
@@ -55,7 +55,7 @@ export interface MemberAvailability {
 export interface ResolvedCapacity extends Omit<CapacityDecision, "members" | "materialize"> {
   sprintId: number;
   editable: boolean;
-  /** Horas por dia padrão (squad → global) */
+  /** Horas por dia: o valor global vigente na data de início da sprint */
   hoursPerDayDefault: number;
   /** Dias úteis pelas datas do Jira */
   autoBusinessDays?: number;
@@ -207,7 +207,7 @@ export async function resolveSprintCapacity(
   // ajuste, ou quando vira vigente. Assim ela acompanha a vigente (herança) até lá.
   if (opts.preview || sprint.state === "future") opts = { ...opts, materialize: false };
   const legacy = (legacyAll[String(sprint.id)] as LegacyCapacityEntry | undefined) ?? null;
-  const defaultHours = team.hoursPerDay ?? globalHours;
+  const defaultHours = globalHours;
   const previous = !own && editable ? await findPreviousConfig(squad, sprint) : null;
   const autoBusinessDays = sprint.startDate && sprint.endDate ? businessDaysListBrt(sprint.startDate, sprint.endDate).length : undefined;
   // Sprint editável: o que cada pessoa já tem nas outras squads no mesmo período (limite de 100% somando as squads)
@@ -274,7 +274,8 @@ export async function resolveSprintCapacity(
 export interface CapacityAdjustment {
   /** Dias úteis à mão; null/ausente = automático pelas datas do Jira */
   businessDays?: number | null;
-  members: { accountId: string; allocationPct: number; /** null/ausente = segue o padrão */ hoursPerDay?: number | null }[];
+  /** `role` = atuação (função); null/ausente = não definida. As horas por dia são sempre o valor global. */
+  members: { accountId: string; allocationPct: number; role?: ActingRole | string | null }[];
 }
 
 export class CapacityValidationError extends Error {
@@ -295,7 +296,7 @@ export async function saveSprintCapacityAdjustment(
     throw new CapacityValidationError("Só é possível ajustar a sprint vigente ou a próxima.");
   }
   const [team, globalHours] = await Promise.all([getSquadTeam(squad.slug), getGlobalHoursAt(sprint.startDate ?? null)]);
-  const defaultHours = team.hoursPerDay ?? globalHours;
+  const defaultHours = globalHours;
   const active = new Set(activeMembers(team).map((m) => m.accountId));
   const seen = new Set<string>();
   let members: SprintMemberCapacity[];
@@ -304,12 +305,13 @@ export async function saveSprintCapacityAdjustment(
       if (!active.has(m.accountId)) throw new CapacityValidationError("Há integrante que não está vinculado à squad.");
       if (seen.has(m.accountId)) throw new CapacityValidationError("Integrante repetido.");
       seen.add(m.accountId);
-      const override = m.hoursPerDay !== null && m.hoursPerDay !== undefined;
+      const role = validateActingRole(m.role);
       return {
         accountId: m.accountId,
         allocationPct: validateAllocationPct(m.allocationPct),
-        hoursPerDay: override ? validateHoursPerDay(m.hoursPerDay) : defaultHours,
-        hoursOverride: override,
+        hoursPerDay: defaultHours,
+        hoursOverride: false,
+        ...(role ? { role } : {}),
       };
     });
   } catch (error) {
@@ -347,7 +349,7 @@ export async function saveSprintCapacityAdjustment(
 /**
  * Integrantes ou horas padrão mudaram: reaplica nas sprints editáveis (vigente e próxima) já gravadas.
  * - Herdada ou padrão: refaz a herança (mesma regra da resolução).
- * - Ajustada: mantém os %, atualiza as horas de quem não tem override, inclui novos a 100% e tira desvinculados.
+ * - Ajustada: mantém os % e as atuações, atualiza as horas para o valor global, inclui novos a 100% e tira desvinculados.
  * Sprints concluídas nunca são tocadas.
  */
 export async function refreshEditableSprintCapacity(squad: SquadConfig): Promise<void> {
@@ -364,7 +366,7 @@ async function refreshOpenSprint(squad: SquadConfig, editable: OpenSprint): Prom
   const own = await getSprintCapacityConfig(squad.slug, editable.id);
   if (!own) return; // sem configuração gravada: a próxima leitura já resolve com os dados atuais
   const [team, globalHours] = await Promise.all([getSquadTeam(squad.slug), getGlobalHoursAt(editable.startDate ?? null)]);
-  const defaultHours = team.hoursPerDay ?? globalHours;
+  const defaultHours = globalHours;
   const ids = activeMembers(team).map((m) => m.accountId);
   const ref: CapacitySprintRef = { id: editable.id, name: editable.name, state: editable.state, startDate: editable.startDate, endDate: editable.endDate };
   // Disponível de cada pessoa (100% − outras squads no mesmo período)

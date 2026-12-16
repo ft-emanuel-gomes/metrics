@@ -6,7 +6,11 @@
  *   Ex.: 5 integrantes a 100% e 1 a 50%, 6h/dia, 10 dias úteis → 5,5 × 6 × 10 = 330h.
  * - 0% = ausência na sprint (férias, afastamento): o integrante segue listado, mas não soma.
  * - Pessoas (headcount) = integrantes com % maior que 0; pessoas-equivalentes (fte) = Σ % / 100.
- * - Horas por dia: padrão global → padrão da squad → ajuste do integrante na sprint (override).
+ * - Horas por dia: UM valor global para todas as squads (Central Administrativa → Configurações gerais, com data de
+ *   vigência; regra de 16/12/2026). Não há mais valor da squad nem ajuste por integrante. Sprints concluídas mantêm o
+ *   valor gravado na época.
+ * - Atuação: função de cada integrante na sprint (Quality Assurance, Engineering Frontend, Mobile ou Backend). É herdada
+ *   pela sprint seguinte, como o %. O resumo da composição soma pessoas, pessoas-equivalentes e horas por função.
  * - A herança para a próxima sprint copia SÓ a configuração (integrantes, % e horas). Nunca usa horas
  *   alocadas, logadas nem a ocupação: quem tinha 60h de capacidade e alocou 30h herda os 60h.
  */
@@ -26,8 +30,70 @@ export interface SprintMemberCapacity {
   allocationPct: number;
   /** Valor efetivo gravado (congela o histórico) */
   hoursPerDay: number;
-  /** true = ajuste do administrador; false = segue o padrão da squad/global */
+  /** Legado: ajuste por integrante que existia antes de 16/12/2026. Sempre false nas configurações novas. */
   hoursOverride: boolean;
+  /** Função do integrante na sprint; ausente = não definida */
+  role?: ActingRole;
+}
+
+/** Atuação (função) do integrante na squad */
+export const ACTING_ROLES = ["qa", "frontend", "mobile", "backend"] as const;
+export type ActingRole = (typeof ACTING_ROLES)[number];
+export const ROLE_LABEL: Record<ActingRole, string> = {
+  qa: "Quality Assurance",
+  frontend: "Engineering Frontend",
+  mobile: "Engineering Mobile",
+  backend: "Engineering Backend",
+};
+export const ROLE_UNDEFINED_LABEL = "Não definida";
+
+/** Valida a atuação (null/vazio = não definida). Lança erro com mensagem para a API. */
+export function validateActingRole(value: unknown): ActingRole | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  if (typeof value === "string" && (ACTING_ROLES as readonly string[]).includes(value)) return value as ActingRole;
+  throw new Error("Atuação inválida: use Quality Assurance, Engineering Frontend, Engineering Mobile ou Engineering Backend.");
+}
+
+export interface RoleComposition {
+  role: ActingRole | null;
+  label: string;
+  /** Integrantes com % > 0 */
+  people: number;
+  /** Pessoas-equivalentes: Σ % / 100 */
+  fte: number;
+  /** Horas de capacidade da função na sprint */
+  capacityHours: number;
+}
+
+/**
+ * Composição da squad por atuação: pessoas, pessoas-equivalentes e horas de cada função. As quatro funções aparecem
+ * sempre (zeradas quando ninguém atua nelas); "Não definida" só quando há alguém sem função. A soma das horas bate
+ * com a capacidade da sprint.
+ */
+export function summarizeComposition(members: SprintMemberCapacity[], businessDays: number): RoleComposition[] {
+  const days = Math.max(0, businessDays);
+  const acc = new Map<ActingRole | null, { people: number; fte: number; perDay: number }>();
+  for (const r of [...ACTING_ROLES, null] as (ActingRole | null)[]) acc.set(r, { people: 0, fte: 0, perDay: 0 });
+  for (const m of members) {
+    const pct = clampPct(m.allocationPct) / 100;
+    if (pct <= 0) continue;
+    const a = acc.get(m.role ?? null)!;
+    a.people += 1;
+    a.fte += pct;
+    a.perDay += m.hoursPerDay * pct;
+  }
+  return ([...ACTING_ROLES, null] as (ActingRole | null)[])
+    .map((role) => {
+      const a = acc.get(role)!;
+      return {
+        role,
+        label: role ? ROLE_LABEL[role] : ROLE_UNDEFINED_LABEL,
+        people: a.people,
+        fte: Math.round(a.fte * 100) / 100,
+        capacityHours: round1(a.perDay * days),
+      };
+    })
+    .filter((r) => r.role !== null || r.people > 0);
 }
 
 export interface CapacityTotals {
@@ -76,15 +142,15 @@ export function computeLegacyCapacity(teamSize: number, hoursPerDay: number, bus
   };
 }
 
-/** Horas por dia efetivas: ajuste do integrante → padrão da squad → padrão global. */
-export function effectiveHoursPerDay(defaults: { global: number; squad?: number }): number {
-  return defaults.squad ?? defaults.global;
+/** Horas por dia efetivas: o valor global (não há mais valor da squad). */
+export function effectiveHoursPerDay(defaults: { global: number }): number {
+  return defaults.global;
 }
 
 /**
  * Configuração herdada para a próxima sprint (ou padrão, sem sprint anterior).
- * - Integrante que continua na squad: mantém o % e, se tinha override, as horas; sem override, horas padrão atuais.
- * - Integrante novo: 100% e horas padrão.
+ * - Integrante que continua na squad: mantém o % e a atuação (função); as horas são sempre o valor global atual.
+ * - Integrante novo: 100%, horas globais e sem atuação definida.
  * - Integrante desvinculado: sai.
  * Recebe só configuração; não há parâmetro para horas alocadas ou logadas (regra de negócio).
  */
@@ -100,15 +166,16 @@ export function inheritSprintCapacity(
     return {
       accountId,
       allocationPct: clampPct(p.allocationPct),
-      hoursPerDay: p.hoursOverride ? p.hoursPerDay : defaultHoursPerDay,
-      hoursOverride: p.hoursOverride,
+      hoursPerDay: defaultHoursPerDay,
+      hoursOverride: false,
+      ...(p.role ? { role: p.role } : {}),
     };
   });
 }
 
 /**
  * Reaplica os padrões numa configuração já existente de sprint editável (integrantes ou horas padrão mudaram).
- * Mantém o % de quem continua; atualiza as horas de quem não tem override; inclui novos a 100% e tira desvinculados.
+ * Mantém o % e a atuação (função) de quem continua; atualiza as horas para o valor global; inclui novos a 100% e tira desvinculados.
  */
 export function refreshSprintCapacity(
   current: SprintMemberCapacity[],

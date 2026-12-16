@@ -47,6 +47,27 @@ describe("decideSprintCapacity", () => {
     expect(d.capacityHours).toBe((6 + 3) * 10); // horas gravadas, não o padrão atual de 8h
   });
 
+  it("horas por dia só globais (16/12/2026): sprint editável ignora ajuste antigo por integrante; a concluída mantém o histórico", () => {
+    const own = cfg([["a", 100, 9, true], ["b", 50, 6]]);
+    // Editável: tudo no valor global de 8h (o ajuste de 9h do "a" deixa de valer): (8×1 + 8×0,5) × 10
+    const editable = decideSprintCapacity({ ...base, own, defaultHoursPerDay: 8 });
+    expect(editable.capacityHours).toBe(120);
+    expect(editable.members.every((m) => m.hoursPerDay === 8 && m.hoursOverride === false)).toBe(true);
+    // Concluída: o que foi gravado na época, sem reescrever o histórico: (9×1 + 6×0,5) × 10
+    const closed = decideSprintCapacity({ ...base, editable: false, own, defaultHoursPerDay: 8 });
+    expect(closed.capacityHours).toBe(120);
+    expect(closed.members.map((m) => m.hoursPerDay)).toEqual([9, 6]);
+  });
+
+  it("a atuação (função) gravada acompanha a configuração e é herdada pela próxima sprint", () => {
+    const withRole = { ...cfg([["a", 50]]), members: [{ accountId: "a", allocationPct: 50, hoursPerDay: 6, hoursOverride: false, role: "qa" as const }] };
+    const own = decideSprintCapacity({ ...base, own: withRole });
+    expect(own.members[0].role).toBe("qa");
+    const inherited = decideSprintCapacity({ ...base, activeMemberIds: ["a", "novo"], previous: { sprintId: 100, config: withRole } });
+    expect(inherited.members.map((m) => m.role)).toEqual(["qa", undefined]);
+    expect(inherited.materialize?.members[0].role).toBe("qa");
+  });
+
   it("editável herda da sprint anterior, sem ação manual, e materializa", () => {
     const d = decideSprintCapacity({ ...base, activeMemberIds: ["a", "b", "novo"], previous: { sprintId: 100, config: cfg([["a", 50], ["b", 100], ["saiu", 100]]) } });
     expect(d.source).toBe("herdada");

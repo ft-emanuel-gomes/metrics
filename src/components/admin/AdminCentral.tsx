@@ -119,22 +119,21 @@ function SquadCapacity({ squad, kanban }: { squad: string; kanban: boolean }) {
   // Recarrega o editor da sprint quando integrantes ou horas mudam
   const [version, setVersion] = useState(0);
   const bump = useCallback(() => setVersion((v) => v + 1), []);
-  // Em cima, lado a lado (mesma altura): Integrantes | Capacidade da sprint. Embaixo, na largura toda: Horas por dia.
-  // Abaixo de lg, tudo empilha nessa mesma ordem.
+  // Lado a lado (mesma altura): Integrantes | Capacidade da sprint. As horas por dia são globais (aba Configurações gerais).
+  // Abaixo de xl, tudo empilha nessa mesma ordem.
   return (
     <div className="flex flex-col gap-4">
       {/* Lado a lado só a partir de 1280px: abaixo disso o editor ficava espremido e alto demais */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <TeamPanel squad={squad} onChanged={bump} />
         {kanban ? (
-          <Section title="Capacidade da sprint" description="Squad Kanban: a capacidade usa pessoas da squad × horas por dia da squad × dias úteis da janela.">
+          <Section title="Capacidade da sprint" description="Squad Kanban: a capacidade usa pessoas da squad × horas por dia (padrão global) × dias úteis da janela.">
             <span />
           </Section>
         ) : (
           <EditableSprintPanel key={version} squad={squad} />
         )}
       </div>
-      <SquadHoursPanel squad={squad} onChanged={bump} />
     </div>
   );
 }
@@ -308,61 +307,7 @@ function TeamPanel({ squad, onChanged }: { squad: string; onChanged: () => void 
   );
 }
 
-// --- Horas por dia ---
-
-function HoursField({ value, onSave, placeholder, allowClear, saving }: { value: number | null; onSave: (v: number | null) => void; placeholder?: string; allowClear?: boolean; saving: boolean }) {
-  const [draft, setDraft] = useState(value === null ? "" : String(value));
-  useEffect(() => setDraft(value === null ? "" : String(value)), [value]);
-  const n = draft === "" ? null : Number(draft.replace(",", "."));
-  const invalid = n !== null && (!Number.isFinite(n) || n < 1 || n > 12 || Math.round(n * 2) !== n * 2);
-  const changed = n !== value;
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <input type="number" min={1} max={12} step={0.5} value={draft} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)} className="theme-input w-24 rounded-md text-[13px]" />
-      <span className="text-[12px] t-muted">horas por dia útil</span>
-      <button className="btn-primary rounded-md px-3 py-1 text-[10px] disabled:opacity-40" disabled={!changed || invalid || saving || (n === null && !allowClear)} onClick={() => onSave(n)}>
-        {saving ? "Salvando..." : "Salvar"}
-      </button>
-      {allowClear && value !== null && (
-        <button className="text-[11px] underline t-muted" disabled={saving} onClick={() => onSave(null)}>usar padrão global</button>
-      )}
-      {invalid && <span className="text-[11px]" style={{ color: "var(--ds-color-content-negative)" }}>De 1 a 12, em passos de 0,5.</span>}
-    </div>
-  );
-}
-
-function SquadHoursPanel({ squad, onChanged }: { squad: string; onChanged: () => void }) {
-  const [hours, setHours] = useState<number | null>(null);
-  const [globalHours, setGlobalHours] = useState<number | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState("");
-  useEffect(() => {
-    api<{ hoursPerDay: number | null; hoursPerDayDefault: number }>(`/api/admin/squads/${squad}/team`)
-      .then((d) => { setHours(d.hoursPerDay); setGlobalHours(d.hoursPerDayDefault); })
-      .catch((e) => setMsg((e as Error).message));
-  }, [squad]);
-  async function save(v: number | null) {
-    setSaving(true);
-    setMsg("");
-    try {
-      const d = await api<{ hoursPerDay: number | null }>(`/api/admin/squads/${squad}/team`, { method: "PUT", body: JSON.stringify({ hoursPerDay: v }) });
-      setHours(d.hoursPerDay);
-      setMsg("Salvo. Vale para a sprint vigente e as próximas; sprints concluídas não mudam.");
-      onChanged();
-    } catch (e) {
-      setMsg((e as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-  return (
-    <Section title="Horas por dia da squad" description={`Sem valor próprio, a squad usa o padrão global${globalHours !== null ? ` (${fmt(globalHours)}h)` : ""}. Cada integrante ainda pode ter um ajuste na sprint.`}>
-      <HoursField value={hours} placeholder={globalHours !== null ? fmt(globalHours) : undefined} allowClear onSave={(v) => void save(v)} saving={saving} />
-      {hours === null && globalHours !== null && <p className="mt-1 text-[11px] t-muted">Usando o padrão global: {fmt(globalHours)}h.</p>}
-      {msg && <p className="mt-2 text-[11px] t-muted">{msg}</p>}
-    </Section>
-  );
-}
+// --- Horas por dia (global) ---
 
 interface HoursVersionView {
   hoursPerDay: number;
@@ -435,7 +380,7 @@ function GlobalSettingsPanel() {
   return (
     <Section
       title="Horas por dia padrão"
-      description="Horas produtivas por pessoa em cada dia útil, para todas as squads. Cada mudança vale a partir de uma data: cada sprint usa o valor vigente na data de início dela (cada squad e cada integrante ainda podem ter o seu ajuste)."
+      description="Horas produtivas por pessoa em cada dia útil, aplicadas de uma única vez a TODAS as squads (não há valor por squad nem por integrante). Cada mudança vale a partir de uma data: cada sprint usa o valor vigente na data de início dela."
     >
       {!data ? (
         <p className="text-[12px] t-muted">{msg?.text ?? "Carregando…"}</p>

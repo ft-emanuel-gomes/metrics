@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PersonAvatar from "@/components/ui/PersonAvatar";
-import { computeCapacity, type SprintMemberCapacity } from "@/metrics/capacity";
+import { ACTING_ROLES, ROLE_LABEL, computeCapacity, summarizeComposition, type ActingRole, type SprintMemberCapacity } from "@/metrics/capacity";
 import { describeElsewhere } from "@/metrics/cross-squad-allocation";
 import type { ResolvedCapacity } from "@/services/capacity-resolver";
 import type { TeamMember } from "@/services/squad-team";
@@ -21,8 +21,8 @@ interface Row {
   avatarUrl?: string;
   inactiveInJira?: boolean;
   allocationPct: number;
-  /** null = segue o padrão da squad */
-  hoursOverride: number | null;
+  /** Atuação (função) do integrante; null = não definida */
+  role: ActingRole | null;
   /** Máximo aceito: disponível (100% − outras squads); quem já tinha mais gravado pode manter o valor gravado */
   maxPct: number;
   /** Disponível pela soma das squads (sem o valor gravado) */
@@ -39,7 +39,9 @@ const PCT_OPTIONS = Array.from({ length: 21 }, (_, i) => i * 5);
 const fmt = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 
 /**
- * Editor da capacidade da sprint vigente ou da próxima por integrante: % de atuação, horas por dia e dias úteis.
+ * Editor da capacidade da sprint vigente ou da próxima por integrante: atuação (função), % de atuação e dias úteis.
+ * As horas por dia NÃO são editadas aqui: valem o padrão global, definido na Central Administrativa (Configurações
+ * gerais) para todas as squads de uma vez. Abaixo da lista, o resumo da composição por atuação.
  * A configuração em uso já vale sem nenhuma ação; salvar só é preciso quando algo muda.
  */
 export default function SprintCapacityEditor({ squad, sprintId, onSaved, onCancel }: Props) {
@@ -67,7 +69,7 @@ export default function SprintCapacityEditor({ squad, sprintId, onSaved, onCance
       if (!teamRes.ok) throw new Error(teamJson.message || "Falha ao carregar os integrantes.");
       const cap = capJson.capacity as ResolvedCapacity;
       const members = teamJson.members as TeamMember[];
-      // Horas padrão vigentes na data de início desta sprint (squad → global com vigência)
+      // Horas por dia: o padrão global vigente na data de início desta sprint
       const squadDefault = cap.hoursPerDayDefault;
       const byId = new Map(cap.members.map((m) => [m.accountId, m]));
       setCapacity(cap);
@@ -87,7 +89,7 @@ export default function SprintCapacityEditor({ squad, sprintId, onSaved, onCance
             avatarUrl: m.avatarUrl,
             inactiveInJira: m.inactiveInJira,
             allocationPct,
-            hoursOverride: c && c.hoursOverride ? c.hoursPerDay : null,
+            role: c?.role ?? null,
             maxPct: Math.max(availablePct, c ? c.allocationPct : 0),
             availablePct,
             elsewhereText: describeElsewhere(av?.elsewhere ?? []),
@@ -108,15 +110,14 @@ export default function SprintCapacityEditor({ squad, sprintId, onSaved, onCance
   }, [load]);
 
   const members: SprintMemberCapacity[] = useMemo(
-    () => rows.map((r) => ({ accountId: r.accountId, allocationPct: r.allocationPct, hoursPerDay: r.hoursOverride ?? defaultHours, hoursOverride: r.hoursOverride !== null })),
+    () => rows.map((r) => ({ accountId: r.accountId, allocationPct: r.allocationPct, hoursPerDay: defaultHours, hoursOverride: false, ...(r.role ? { role: r.role } : {}) })),
     [rows, defaultHours]
   );
   const totals = computeCapacity(members, businessDays);
-  const uniformHours = members.every((m) => m.hoursPerDay === defaultHours);
+  const composition = summarizeComposition(members, businessDays);
   const auto = capacity?.autoBusinessDays;
   const daysChangedByHand = capacity ? businessDays !== capacity.businessDays && businessDays !== auto : false;
   const invalidDays = !Number.isInteger(businessDays) || businessDays < 1 || businessDays > 30;
-  const invalidHours = rows.some((r) => r.hoursOverride !== null && (r.hoursOverride < 1 || r.hoursOverride > 12 || Math.round(r.hoursOverride * 2) !== r.hoursOverride * 2));
 
   const update = (id: string, patch: Partial<Row>) => setRows((prev) => prev.map((r) => (r.accountId === id ? { ...r, ...patch } : r)));
 
@@ -131,7 +132,7 @@ export default function SprintCapacityEditor({ squad, sprintId, onSaved, onCance
         body: JSON.stringify({
           // Igual ao das datas do Jira = automático (acompanha as datas da sprint)
           businessDays: auto !== undefined && businessDays === auto ? null : businessDays,
-          members: rows.map((r) => ({ accountId: r.accountId, allocationPct: r.allocationPct, hoursPerDay: r.hoursOverride })),
+          members: rows.map((r) => ({ accountId: r.accountId, allocationPct: r.allocationPct, role: r.role })),
         }),
       });
       const data = await res.json();
@@ -157,7 +158,7 @@ export default function SprintCapacityEditor({ squad, sprintId, onSaved, onCance
   }
 
   function handleSave() {
-    if (saving || invalidDays || invalidHours) return;
+    if (saving || invalidDays) return;
     if (daysChangedByHand) {
       setConfirmDays(true);
       return;
@@ -188,16 +189,16 @@ export default function SprintCapacityEditor({ squad, sprintId, onSaved, onCance
       ) : (
         // @container: as colunas se ajustam à largura do editor (modal, coluna da Central ou celular)
         <div className="@container mb-4 overflow-hidden rounded-lg" style={{ border: "1px solid var(--ds-color-container-divider-card)" }}>
-          <div className="hidden @xl:grid @xl:grid-cols-[minmax(0,1fr)_200px_130px] text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--ds-color-content-caption)" }}>
+          <div className="hidden @xl:grid @xl:grid-cols-[minmax(0,1fr)_200px_200px] text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--ds-color-content-caption)" }}>
             <p className="px-3 py-1.5">Integrante</p>
+            <p className="px-2 py-1.5">Atuação</p>
             <p className="px-2 py-1.5">% de atuação</p>
-            <p className="px-2 py-1.5">Horas por dia</p>
           </div>
           {rows.map((r) => (
             <div
               key={r.accountId}
-              // Estreito: nome em cima e, embaixo, Atuação e Horas na mesma linha (quebram só se não couber). Largo: tabela.
-              className="flex flex-wrap items-center pb-1.5 text-[12px] @xl:grid @xl:grid-cols-[minmax(0,1fr)_200px_130px] @xl:pb-0"
+              // Estreito: nome em cima e, embaixo, Atuação e % na mesma linha (quebram só se não couber). Largo: tabela.
+              className="flex flex-wrap items-center pb-1.5 text-[12px] @xl:grid @xl:grid-cols-[minmax(0,1fr)_200px_200px] @xl:pb-0"
               style={{ borderTop: "1px solid var(--ds-color-container-divider-card)", color: "var(--ds-color-content-title)" }}
             >
               <div className="flex min-w-0 basis-full items-center gap-2 px-3 py-1.5 @xl:basis-auto">
@@ -219,8 +220,24 @@ export default function SprintCapacityEditor({ squad, sprintId, onSaved, onCance
                 </div>
                 {r.inactiveInJira && <span className="ds-badge ds-badge-alert shrink-0">inativo no Jira</span>}
               </div>
+              {/* Atuação (função) do integrante: Quality Assurance, Engineering Frontend, Mobile ou Backend */}
               <div className="flex items-center gap-1 py-0.5 pl-[44px] pr-3 @xl:px-2 @xl:py-1.5">
                 <span className="w-[52px] shrink-0 text-[10px] font-semibold uppercase t-muted @xl:hidden">Atuação</span>
+                <select
+                  aria-label={`Atuação de ${r.name}`}
+                  value={r.role ?? ""}
+                  onChange={(e) => update(r.accountId, { role: e.target.value === "" ? null : (e.target.value as ActingRole) })}
+                  className="theme-input w-[184px] max-w-full rounded-md !py-1 text-[12px]"
+                  style={r.role === null ? { color: "var(--ds-color-content-subdued)" } : undefined}
+                >
+                  <option value="">Selecionar</option>
+                  {ACTING_ROLES.map((role) => (
+                    <option key={role} value={role}>{ROLE_LABEL[role]}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-1 py-0.5 pl-[44px] pr-3 @xl:px-2 @xl:py-1.5">
+                <span className="w-[52px] shrink-0 text-[10px] font-semibold uppercase t-muted @xl:hidden">%</span>
                 <select
                   aria-label={`% de atuação de ${r.name}`}
                   value={r.allocationPct}
@@ -244,26 +261,6 @@ export default function SprintCapacityEditor({ squad, sprintId, onSaved, onCance
                   </button>
                 ))}
               </div>
-              <div className="flex items-center gap-1 py-0.5 pl-[44px] pr-3 @md:pl-2 @xl:px-2 @xl:py-1.5">
-                <span className="w-[52px] shrink-0 text-[10px] font-semibold uppercase t-muted @xl:hidden">Horas</span>
-                <input
-                  type="number"
-                  aria-label={`Horas por dia de ${r.name}`}
-                  min={1}
-                  max={12}
-                  step={0.5}
-                  value={r.hoursOverride ?? defaultHours}
-                  onChange={(e) => update(r.accountId, { hoursOverride: e.target.value === "" ? null : Number(e.target.value) })}
-                  className="theme-input w-[64px] rounded-md !py-1 text-[12px]"
-                />
-                {r.hoursOverride !== null ? (
-                  <button type="button" className="text-[10px] underline t-muted" onClick={() => update(r.accountId, { hoursOverride: null })} title={`Voltar ao padrão da squad (${fmt(defaultHours)}h)`}>
-                    padrão
-                  </button>
-                ) : (
-                  <span className="text-[10px] t-muted">padrão</span>
-                )}
-              </div>
             </div>
           ))}
         </div>
@@ -282,20 +279,54 @@ export default function SprintCapacityEditor({ squad, sprintId, onSaved, onCance
       {rows.length > 0 && (
         <div className="mb-4 rounded-md p-3" style={{ backgroundColor: "var(--accent-bg)" }}>
           <p className="text-[11px]" style={{ color: "var(--accent)" }}>
-            {uniformHours ? (
-              <>Capacidade = {fmt(totals.fte)} pessoas-equivalentes × {fmt(defaultHours)}h/dia × {businessDays} dias = <strong>{fmt(totals.capacityHours)}h</strong></>
-            ) : (
-              <>Capacidade = Σ horas/dia × % = {fmt(totals.hoursPerDayTotal)}h/dia × {businessDays} dias = <strong>{fmt(totals.capacityHours)}h</strong></>
-            )}
+            Capacidade = {fmt(totals.fte)} pessoas-equivalentes × {fmt(defaultHours)}h/dia × {businessDays} dias = <strong>{fmt(totals.capacityHours)}h</strong>
           </p>
           <p className="mt-0.5 text-[10px]" style={{ color: "var(--accent)" }}>
             {totals.headcount} {totals.headcount === 1 ? "pessoa atuando" : "pessoas atuando"}
             {rows.length > totals.headcount ? ` · ${rows.length - totals.headcount} ausente(s) (0%)` : ""}
+            {" · "}horas por dia: padrão global, definido em Configurações gerais
           </p>
         </div>
       )}
 
-      {invalidHours && <p className="mb-2 text-[11px]" style={{ color: "var(--ds-color-content-negative)" }}>Horas por dia: de 1 a 12, em passos de 0,5.</p>}
+      {/* Composição da squad por atuação (função): pessoas, pessoas-equivalentes e horas de cada uma */}
+      {rows.length > 0 && (
+        <div className="mb-4 overflow-hidden rounded-lg" style={{ border: "1px solid var(--ds-color-container-divider-card)" }}>
+          <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--ds-color-content-caption)" }}>
+            Composição por atuação
+          </p>
+          <table className="w-full text-[12px]" style={{ color: "var(--ds-color-content-title)" }}>
+            <thead>
+              <tr className="text-[10px] uppercase tracking-wide t-muted">
+                <th className="px-3 py-1 text-left font-semibold">Atuação</th>
+                <th className="px-2 py-1 text-right font-semibold">Pessoas</th>
+                <th className="px-2 py-1 text-right font-semibold" title="Soma dos % de atuação">Equivalentes</th>
+                <th className="px-3 py-1 text-right font-semibold">Horas</th>
+              </tr>
+            </thead>
+            <tbody>
+              {composition.map((c) => (
+                <tr
+                  key={c.role ?? "indefinida"}
+                  style={{ borderTop: "1px solid var(--ds-color-container-divider-card)", opacity: c.people === 0 ? 0.5 : 1, color: c.role === null ? "var(--ds-color-content-alert)" : undefined }}
+                >
+                  <td className="px-3 py-1.5">{c.label}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{c.people}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{fmt(c.fte)}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums">{fmt(c.capacityHours)}h</td>
+                </tr>
+              ))}
+              <tr className="font-semibold" style={{ borderTop: "1px solid var(--ds-color-container-divider-card)", background: "var(--ds-color-feedback-neutral-surface)" }}>
+                <td className="px-3 py-1.5">Total</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{totals.headcount}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{fmt(totals.fte)}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{fmt(totals.capacityHours)}h</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {message && (
         <p className="mb-3 text-[11px]" style={{ color: message.tone === "ok" ? "var(--ds-color-content-positive)" : "var(--ds-color-content-negative)" }}>
           {message.text}
@@ -308,7 +339,7 @@ export default function SprintCapacityEditor({ squad, sprintId, onSaved, onCance
             Fechar
           </button>
         )}
-        <button onClick={handleSave} disabled={saving || invalidDays || invalidHours || rows.length === 0} className="btn-primary rounded-md px-4 py-1.5 text-[10px] disabled:opacity-40">
+        <button onClick={handleSave} disabled={saving || invalidDays || rows.length === 0} className="btn-primary rounded-md px-4 py-1.5 text-[10px] disabled:opacity-40">
           {saving ? "Salvando..." : "Salvar ajuste"}
         </button>
       </div>

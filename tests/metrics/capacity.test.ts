@@ -3,8 +3,11 @@ import {
   computeCapacity,
   computeLegacyCapacity,
   inheritSprintCapacity,
+  summarizeComposition,
+  validateActingRole,
   validateAllocationPct,
   validateHoursPerDay,
+  ROLE_LABEL,
   type SprintMemberCapacity,
 } from "../../src/metrics/capacity";
 
@@ -46,9 +49,15 @@ describe("computeCapacity", () => {
 describe("inheritSprintCapacity", () => {
   const previous = [m("a", 50), m("b", 100, 7, true), m("c", 80)];
 
-  it("mantém o % de quem continua e o override de horas", () => {
+  it("mantém o % de quem continua; as horas são sempre o valor global (sem ajuste por integrante, 16/12/2026)", () => {
     const r = inheritSprintCapacity(previous, ["a", "b"], 6);
-    expect(r).toEqual([m("a", 50, 6, false), m("b", 100, 7, true)]);
+    expect(r).toEqual([m("a", 50, 6, false), m("b", 100, 6, false)]);
+  });
+
+  it("mantém a atuação (função) de quem continua; integrante novo entra sem atuação", () => {
+    const withRoles = [{ ...m("a", 50), role: "backend" as const }, { ...m("b", 100), role: "qa" as const }];
+    const r = inheritSprintCapacity(withRoles, ["a", "b", "z"], 6);
+    expect(r.map((x) => x.role)).toEqual(["backend", "qa", undefined]);
   });
 
   it("sem override, as horas seguem o padrão atual", () => {
@@ -87,5 +96,37 @@ describe("validações", () => {
     expect(() => validateHoursPerDay(6.3)).toThrow();
     expect(() => validateHoursPerDay(0.5)).toThrow();
     expect(() => validateHoursPerDay(13)).toThrow();
+  });
+});
+
+describe("Atuação (função) e resumo da composição (16/12/2026)", () => {
+  const r = (accountId: string, pct: number, role?: "qa" | "frontend" | "mobile" | "backend") => ({ ...m(accountId, pct, 8), ...(role ? { role } : {}) });
+
+  it("valida a atuação: as quatro funções, vazio = não definida", () => {
+    expect(validateActingRole("qa")).toBe("qa");
+    expect(validateActingRole("backend")).toBe("backend");
+    expect(validateActingRole(null)).toBeUndefined();
+    expect(validateActingRole("")).toBeUndefined();
+    expect(() => validateActingRole("devops")).toThrow(/Atuação inválida/);
+    expect(ROLE_LABEL.frontend).toBe("Engineering Frontend");
+  });
+
+  it("resumo: pessoas, equivalentes e horas por função; as quatro funções sempre aparecem", () => {
+    const team = [r("a", 100, "backend"), r("b", 50, "backend"), r("c", 100, "frontend"), r("d", 100, "qa"), r("e", 0, "mobile")];
+    const s = summarizeComposition(team, 10);
+    expect(s.map((x) => x.label)).toEqual(["Quality Assurance", "Engineering Frontend", "Engineering Mobile", "Engineering Backend"]);
+    const by = Object.fromEntries(s.map((x) => [x.role, x]));
+    expect(by.backend).toMatchObject({ people: 2, fte: 1.5, capacityHours: 120 }); // (8×1 + 8×0,5) × 10
+    expect(by.frontend).toMatchObject({ people: 1, fte: 1, capacityHours: 80 });
+    expect(by.qa).toMatchObject({ people: 1, fte: 1, capacityHours: 80 });
+    expect(by.mobile).toMatchObject({ people: 0, fte: 0, capacityHours: 0 }); // 0% = ausente: não soma
+  });
+
+  it("'Não definida' só aparece quando há alguém sem função, e a soma das horas bate com a capacidade", () => {
+    expect(summarizeComposition([r("a", 100, "qa")], 10).some((x) => x.role === null)).toBe(false);
+    const team = [r("a", 100, "qa"), r("b", 100), r("c", 50, "mobile")];
+    const s = summarizeComposition(team, 10);
+    expect(s[s.length - 1]).toMatchObject({ role: null, label: "Não definida", people: 1, capacityHours: 80 });
+    expect(s.reduce((sum, x) => sum + x.capacityHours, 0)).toBe(computeCapacity(team, 10).capacityHours);
   });
 });

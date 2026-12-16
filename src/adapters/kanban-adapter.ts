@@ -187,7 +187,7 @@ export async function fetchKanbanDashboard(
     }
     // Canceladas/rejeitadas: descontadas da estimativa do card pai
     const canceledForOccupation = await fetchCanceledSubtasksWithParent(squad.project, null, period.startDate, period.endDate);
-    // Kanban: pessoas da squad × horas por dia da squad (Central Administrativa) × dias úteis da janela
+    // Kanban: pessoas da squad × horas por dia (padrão global, Central Administrativa) × dias úteis da janela
     const kanbanHoursPerDay = await getSquadDefaultHours(squad.slug).catch(() => 6);
     const occupation = calculateOccupation(
       standardEstimates,
