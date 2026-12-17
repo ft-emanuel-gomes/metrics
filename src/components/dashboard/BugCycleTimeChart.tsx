@@ -8,6 +8,8 @@ import TrendVerdictBadge from "./TrendVerdictBadge";
 
 interface BugCycleTimeChartProps {
   data: BugCycleTimePeriod[];
+  /** Dentro de outro card (sem moldura própria). Sozinho, o gráfico é um card (regra de 18/12/2026). */
+  embedded?: boolean;
 }
 
 interface Row {
@@ -44,7 +46,7 @@ function coverageNote(days: number[], p85: number | null): string | null {
  * Uma coluna de Bug e uma de Sub-bug por sprint, lado a lado, cada uma com o seu P85 dentro.
  * A linha tracejada e o selo de tendência usam o P85 de bugs e sub-bugs juntos.
  */
-export default function BugCycleTimeChart({ data }: BugCycleTimeChartProps) {
+export default function BugCycleTimeChart({ data, embedded = false }: BugCycleTimeChartProps) {
   const t = useChartTheme();
   const totals = data.map((p) => p.all.p85);
   const trend = movingAverage(totals, 3);
@@ -81,7 +83,7 @@ export default function BugCycleTimeChart({ data }: BugCycleTimeChartProps) {
   );
 
   return (
-    <div>
+    <div className={embedded ? undefined : "theme-section"}>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">
           Cycle Time de correção — bugs e sub-bugs (P85, dias corridos)

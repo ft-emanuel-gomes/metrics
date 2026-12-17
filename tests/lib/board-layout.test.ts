@@ -57,14 +57,14 @@ describe("catálogo das telas", () => {
     }
   });
 
-  it("Visão Geral completa fecha em linhas cheias; sem Transbordo e Qualidade não sobra coluna vazia", () => {
+  it("Visão Geral completa fecha em linhas cheias; sem Qualidade e CT de correção não sobra coluna vazia", () => {
     const all = DEFAULT_BOARDS["visao-geral"].map((s) => ({ id: s.id, span: s.span, node: s.id }));
     const rows = planBoardRows(all);
     expect(rows.filter((r) => r.kind === "pair").every((r) => r.items.length === 2)).toBe(true);
-    const sem = all.map((x) => (x.id === "quality-spillover" ? { ...x, node: null as string | null } : x));
+    const sem = all.map((x) => (x.id === "quality" || x.id === "bug-cycle-time" ? { ...x, node: null as string | null } : x));
     const rowsSem = planBoardRows(sem);
-    // Eficiência fica com Percentis e o Forecast, sozinho, ocupa a linha inteira
-    expect(shape(rowsSem)).toContain("pair:flow-efficiency+percentiles");
-    expect(shape(rowsSem)).toContain("single:forecast");
+    // Eficiência fica com Transbordo e Percentis com Forecast: nenhuma coluna vazia
+    expect(shape(rowsSem)).toContain("pair:flow-efficiency+spillover");
+    expect(shape(rowsSem)).toContain("pair:percentiles+forecast");
   });
 });

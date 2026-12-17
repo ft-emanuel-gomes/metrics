@@ -42,7 +42,10 @@ import PercentilesBars from "@/components/dashboard/PercentilesBars";
 import ForecastCards from "@/components/dashboard/ForecastCards";
 import EvolutionTable from "@/components/dashboard/EvolutionTable";
 import InsightsGrid from "@/components/dashboard/InsightsGrid";
-import QualitySpilloverCard from "@/components/dashboard/QualitySpilloverCard";
+import SpilloverDots from "@/components/dashboard/SpilloverDots";
+import BugsQuality from "@/components/dashboard/BugsQuality";
+import BugCycleTimeChart from "@/components/dashboard/BugCycleTimeChart";
+import { hasQualityData, hasBugCycleTimeData } from "@/lib/quality-visibility";
 import PeriodSelector, { type BordoFlow } from "@/components/dashboard/PeriodSelector";
 import UpstreamSprintMetrics from "@/components/dashboard/UpstreamSprintMetrics";
 import WidgetBoard from "@/components/dashboard/WidgetBoard";
@@ -448,13 +451,16 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
                   "throughput-donuts": <ThroughputDonuts periodMetrics={data.periodMetrics} />,
                   occupation: <OccupationBars periodMetrics={data.periodMetrics} teamSize={displayTeamSize} />,
                   "flow-efficiency": <FlowEfficiencyBars periodMetrics={data.periodMetrics} />,
-                  // Ligado, mas sem Transbordo (squad que não é de sprint) e sem bugs: mostra o aviso, nunca um buraco
-                  "quality-spillover":
-                    squad.methodology === "sprint" || data.bugsQuality.length > 0 ? (
-                      <QualitySpilloverCard periodMetrics={data.periodMetrics} bugsQuality={data.bugsQuality} bugCycleTimes={bugCycleTimes} showSpillover={squad.methodology === "sprint"} />
+                  // Transbordo só existe em squad de sprint; no Kanban ligado mostra o aviso
+                  spillover:
+                    squad.methodology === "sprint" ? (
+                      <SpilloverDots periodMetrics={data.periodMetrics} />
                     ) : (
-                      <EmptyWidget title="Transbordo e Qualidade" message="Sem dados: o Transbordo só existe em squad de sprint e não há bugs no período." />
+                      <EmptyWidget title="Transbordo" message="Sem dados: o Transbordo só existe em squad de sprint." />
                     ),
+                  // Qualidade e Cycle Time de correção somem quando não há dado (regra do responsável)
+                  quality: hasQualityData(data.bugsQuality) ? <BugsQuality data={data.bugsQuality} /> : null,
+                  "bug-cycle-time": hasBugCycleTimeData(bugCycleTimes) ? <BugCycleTimeChart data={bugCycleTimes} /> : null,
                   percentiles: <PercentilesBars {...data.percentiles} />,
                   forecast: <ForecastCards forecast={data.forecast} />,
                   "evolution-table": <EvolutionTable evolution={data.evolution} periods={data.periods} />,

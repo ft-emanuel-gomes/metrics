@@ -18,7 +18,9 @@ export const WIDGET_TITLES: Record<string, string> = {
   "throughput-donuts": "Vazão por sprint",
   occupation: "Ocupação",
   "flow-efficiency": "Eficiência de fluxo",
-  "quality-spillover": "Transbordo e Qualidade",
+  spillover: "Transbordo (comprometido × concluído)",
+  quality: "Qualidade (bugs e sub-bugs concluídos)",
+  "bug-cycle-time": "Cycle Time de correção (bugs e sub-bugs)",
   percentiles: "Confiança de entrega (percentis)",
   forecast: "Forecast",
   "evolution-table": "Evolução",
@@ -56,7 +58,9 @@ export const DEFAULT_BOARDS: Record<BoardId, BoardSlot[]> = {
     h("throughput-donuts"),
     h("occupation"),
     h("flow-efficiency"),
-    h("quality-spillover"),
+    h("spillover"),
+    h("quality"),
+    h("bug-cycle-time"),
     h("percentiles"),
     h("forecast"),
     f("evolution-table"),
@@ -97,13 +101,13 @@ export const BOARD_LABEL: Record<BoardId, string> = {
 };
 
 /**
- * Gráficos que dependem de sprint (capacidade e burndown). Em squad Kanban ficam desligados no template, mas podem ser
+ * Gráficos que dependem de sprint (capacidade, burndown e transbordo). Em squad Kanban ficam desligados no template, mas podem ser
  * ligados: aparecem com a mensagem de que não há dados, sem quebrar a tela.
  * Cycle Time e Vazão NÃO dependem de sprint (regra de 18/12/2026): as métricas do Computador de Bordo que os trazem
  * (sprint-metrics e upstream-metrics) valem para o mês vigente em squad Kanban e seguem ligadas no template Kanban. O
  * Arrival & Throughput também: no Kanban usa meses (arrival = cards que entram no fluxo no mês).
  */
-export const SPRINT_ONLY_WIDGETS: ReadonlySet<string> = new Set(["sprint-capacity", "burndown"]);
+export const SPRINT_ONLY_WIDGETS: ReadonlySet<string> = new Set(["sprint-capacity", "burndown", "spillover"]);
 
 /**
  * Big Number de cada gráfico (Visão Geral e Design): o número acompanha o gráfico dele. Ocultar o gráfico oculta o Big
@@ -114,7 +118,7 @@ export const KPI_WIDGET: Record<string, string> = {
   "Cycle Time P85": "cycle-time",
   "Vazão": "throughput-donuts",
   "Eficiência de Fluxo": "flow-efficiency",
-  "Transbordo": "quality-spillover",
+  "Transbordo": "spillover",
   "Ocupação": "occupation",
   "WIP Aging": "wip-aging",
 };

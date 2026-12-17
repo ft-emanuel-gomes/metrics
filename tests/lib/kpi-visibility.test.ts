@@ -35,8 +35,8 @@ describe("Big Number acompanha o gráfico dele", () => {
     expect(labels(kpiItemsFor(summary(), false, new Set(["occupation", "flow-efficiency"])))).toEqual(["Cycle Time P85", "Vazão", "Transbordo"]);
   });
 
-  it("Transbordo some com o gráfico de Transbordo e Qualidade", () => {
-    expect(labels(kpiItemsFor(summary(), false, new Set(["quality-spillover"])))).not.toContain("Transbordo");
+  it("Transbordo some com o gráfico de Transbordo", () => {
+    expect(labels(kpiItemsFor(summary(), false, new Set(["spillover"])))).not.toContain("Transbordo");
   });
 
   it("Design: Cycle Time, Vazão e WIP Aging; ocultar o WIP Aging tira só o número dele", () => {
@@ -45,7 +45,7 @@ describe("Big Number acompanha o gráfico dele", () => {
   });
 
   it("todos os gráficos com Big Number ocultos = nenhum Big Number (o bloco some)", () => {
-    expect(kpiItemsFor(summary(), false, new Set(["cycle-time", "throughput-donuts", "flow-efficiency", "quality-spillover", "occupation"]))).toEqual([]);
+    expect(kpiItemsFor(summary(), false, new Set(["cycle-time", "throughput-donuts", "flow-efficiency", "spillover", "occupation"]))).toEqual([]);
   });
 
   it("WIP Aging do Kanban na Visão Geral não tem gráfico nessa tela: segue sempre visível", () => {
