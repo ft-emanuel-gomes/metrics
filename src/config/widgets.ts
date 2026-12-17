@@ -101,3 +101,17 @@ export const BOARD_LABEL: Record<BoardId, string> = {
  * com a mensagem de que não há dados, sem quebrar a tela.
  */
 export const SPRINT_ONLY_WIDGETS: ReadonlySet<string> = new Set(["sprint-metrics", "sprint-capacity", "burndown", "upstream-metrics", "arrival-throughput"]);
+
+/**
+ * Big Number de cada gráfico (Visão Geral e Design): o número acompanha o gráfico dele. Ocultar o gráfico oculta o Big
+ * Number junto, e os que sobram se reencaixam na linha. A chave é o rótulo do Big Number. Big Number sem gráfico na tela
+ * (ex.: WIP Aging na Visão Geral, que fica no Computador de Bordo) segue o bloco "Indicadores (KPIs)".
+ */
+export const KPI_WIDGET: Record<string, string> = {
+  "Cycle Time P85": "cycle-time",
+  "Vazão": "throughput-donuts",
+  "Eficiência de Fluxo": "flow-efficiency",
+  "Transbordo": "quality-spillover",
+  "Ocupação": "occupation",
+  "WIP Aging": "wip-aging",
+};

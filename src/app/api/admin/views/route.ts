@@ -3,7 +3,11 @@ import { actorOf, requireAdmin } from "@/services/auth-session";
 import { getViewsFile, saveSquadView, saveTemplate, templateFromFile } from "@/services/view-config";
 import { listSquads } from "@/services/squad-registry";
 import { DEFAULT_TEMPLATES, TEMPLATE_LABEL, ViewConfigError, mergeView, templateKeyOf, type TemplateKey } from "@/lib/view-config";
-import { BOARD_IDS, BOARD_LABEL, DEFAULT_BOARDS, SPRINT_ONLY_WIDGETS, TAB_BOARDS, TAB_IDS, TAB_LABEL, WIDGET_TITLES } from "@/config/widgets";
+import { BOARD_IDS, BOARD_LABEL, DEFAULT_BOARDS, KPI_WIDGET, SPRINT_ONLY_WIDGETS, TAB_BOARDS, TAB_IDS, TAB_LABEL, WIDGET_TITLES } from "@/config/widgets";
+
+/** Big Number que acompanha o gráfico (só nas telas que têm Big Numbers: Visão Geral e Design) */
+const kpiOf = (board: string, widgetId: string): string | null =>
+  board === "visao-geral" || board === "design" ? Object.entries(KPI_WIDGET).find(([, w]) => w === widgetId)?.[0] ?? null : null;
 import { badRequest, errorResponse, json } from "@/services/admin-api";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +34,7 @@ async function payload() {
       boards: BOARD_IDS.map((id) => ({
         id,
         label: BOARD_LABEL[id],
-        widgets: DEFAULT_BOARDS[id].map((s) => ({ id: s.id, title: WIDGET_TITLES[s.id] ?? s.id, span: s.span, sprintOnly: SPRINT_ONLY_WIDGETS.has(s.id) })),
+        widgets: DEFAULT_BOARDS[id].map((s) => ({ id: s.id, title: WIDGET_TITLES[s.id] ?? s.id, span: s.span, sprintOnly: SPRINT_ONLY_WIDGETS.has(s.id), kpi: kpiOf(id, s.id) })),
       })),
     },
   };

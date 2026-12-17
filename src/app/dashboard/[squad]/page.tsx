@@ -49,7 +49,8 @@ import WidgetBoard from "@/components/dashboard/WidgetBoard";
 import EmptyWidget from "@/components/dashboard/EmptyWidget";
 import { resolveViewConfig } from "@/services/view-config";
 import { firstEnabledTab, hiddenWidgetsOf } from "@/lib/view-config";
-import type { TabId } from "@/config/widgets";
+import type { BoardId, TabId } from "@/config/widgets";
+import { kpiItemsFor } from "@/lib/kpi-visibility";
 import ExportButton from "@/components/dashboard/ExportButton";
 import AdminDashboardMenu from "@/components/dashboard/AdminDashboardMenu";
 import ThemeToggle from "@/components/ui/ThemeToggle";
@@ -117,6 +118,9 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   const isLive = isBordo || isResumo;
   // Filtro "Fluxo" do Computador de Bordo: Downstream (execução e entrega) é o padrão; Upstream = preparação e entrada
   const bordoFlow: BordoFlow = resolvedSearch.fluxo === "upstream" ? "upstream" : "downstream";
+  // Tela da Visão Geral em uso (Engenharia ou Design) e os gráficos ocultos dela; o Big Number de cada gráfico some junto
+  const overviewBoard: BoardId = isDesignMode ? "design" : "visao-geral";
+  const overviewHidden = hiddenWidgetsOf(viewCfg, overviewBoard);
   // Aba desligada para esta squad (Central Administrativa → Telas e gráficos): a URL dela leva à primeira aba ligada
   const tabNow: TabId = isDesignMode ? "visao-geral" : resolvedSearch.view === "bordo" ? "bordo" : resolvedSearch.view === "resumo" ? "resumo" : resolvedSearch.view === "apuracao" ? "apuracao" : "visao-geral";
   if (!apuracaoOnly && !viewCfg.tabs[tabNow]) {
@@ -425,12 +429,16 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
             {/* Visão Geral: gráficos como itens independentes; o motor de layout arruma sem deixar buraco */}
             <div className="mt-4">
               <WidgetBoard
-                board={isDesignMode ? "design" : "visao-geral"}
-                hidden={hiddenWidgetsOf(viewCfg, isDesignMode ? "design" : "visao-geral")}
+                board={overviewBoard}
+                hidden={overviewHidden}
                 nodes={{
                   // Calendário da Release (sprints da release ativa; estado atual do Jira)
                   "release-calendar": data.releaseCalendar ? <ReleaseCalendarBar calendar={data.releaseCalendar} /> : null,
-                  kpis: <KpiCards kpis={data.kpis} squad={slug} availableSprints={availableSprints} isDesignMode={isDesignMode} />,
+                  // Big Numbers: cada um acompanha o gráfico dele; sem nenhum Big Number visível, o bloco some
+                  kpis:
+                    kpiItemsFor(data.kpis, isDesignMode, overviewHidden).length > 0 ? (
+                      <KpiCards kpis={data.kpis} squad={slug} availableSprints={availableSprints} isDesignMode={isDesignMode} hiddenWidgets={overviewHidden} />
+                    ) : null,
                   "cycle-time": <CycleTimeChart periodMetrics={data.periodMetrics} stakeholderNote={data.stakeholderNote} />,
                   "throughput-vs-cycle-time": <ThroughputVsCycleTime periodMetrics={data.periodMetrics} />,
                   "throughput-donuts": <ThroughputDonuts periodMetrics={data.periodMetrics} />,

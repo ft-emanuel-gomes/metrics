@@ -13,7 +13,7 @@ import type { BoardId, TabId } from "@/config/widgets";
 interface CatalogBoard {
   id: BoardId;
   label: string;
-  widgets: { id: string; title: string; span: "half" | "full"; sprintOnly: boolean }[];
+  widgets: { id: string; title: string; span: "half" | "full"; sprintOnly: boolean; kpi: string | null }[];
 }
 interface Payload {
   templates: Record<TemplateKey, ViewConfig>;
@@ -205,6 +205,11 @@ export function ViewsPanel() {
                   >
                     <span className="min-w-0">
                       {w.title}
+                      {w.kpi && (
+                        <span className="ds-badge ds-badge-primary ml-2" title={`O Big Number "${w.kpi}" acompanha este gráfico: ocultando o gráfico, o número some junto`}>
+                          com Big Number
+                        </span>
+                      )}
                       {w.sprintOnly && (
                         <span className="ds-badge ml-2" title="Depende de sprint: em squad Kanban aparece com aviso de que não há dados">depende de sprint</span>
                       )}

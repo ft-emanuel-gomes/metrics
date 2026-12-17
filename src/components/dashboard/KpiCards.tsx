@@ -1,12 +1,15 @@
 import type { KpiSummary, KpiItem } from "@/adapters/types";
 import MetricTooltip from "@/components/ui/MetricTooltip";
 import CapacityButton from "./CapacityButton";
+import { kpiGridClass, kpiItemsFor } from "@/lib/kpi-visibility";
 
 interface KpiCardsProps {
   kpis: KpiSummary;
   squad?: string;
   availableSprints?: { id: number; name: string }[];
   isDesignMode?: boolean;
+  /** Gráficos ocultos da tela: o Big Number de cada um some junto (src/config/widgets.ts, KPI_WIDGET) */
+  hiddenWidgets?: ReadonlySet<string>;
 }
 
 const METRIC_TOOLTIPS: Record<string, string> = {
@@ -75,38 +78,13 @@ function KpiCard({ item, extra }: { item: KpiItem; extra?: React.ReactNode }) {
   );
 }
 
-export default function KpiCards({ kpis, squad, availableSprints, isDesignMode }: KpiCardsProps) {
-  // Em modo Design: Cycle Time + Vazao + WIP Aging (sempre 3 cards)
-  // Em modo Engenharia: todos os KPIs aplicaveis
-  const items: KpiItem[] = isDesignMode
-    ? [
-        kpis.cycleTime,
-        kpis.throughput,
-        kpis.wipAging || {
-          label: "WIP Aging",
-          value: "0d",
-          numericValue: 0,
-          status: "good" as const,
-          delta: "0/0 itens > 10d",
-          deltaDirection: "flat" as const,
-          previousValue: "Total WIP: 0",
-        },
-      ]
-    : [
-        kpis.cycleTime,
-        kpis.throughput,
-        kpis.flowEfficiency,
-        kpis.spilloverOrWip,
-        kpis.occupation,
-        // WIP Aging fica só no Computador de Bordo (tempo real), não nos big numbers da Visão Geral
-      ];
-
-  const colCount = isDesignMode
-    ? "lg:grid-cols-3"
-    : items.length >= 6 ? "lg:grid-cols-6" : items.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-4";
+export default function KpiCards({ kpis, squad, availableSprints, isDesignMode, hiddenWidgets }: KpiCardsProps) {
+  // Cada Big Number acompanha o gráfico dele: gráfico oculto = Big Number oculto, e os que sobram se reencaixam na linha
+  const items = kpiItemsFor(kpis, !!isDesignMode, hiddenWidgets);
+  if (items.length === 0) return null;
 
   return (
-    <div className={`grid grid-cols-2 gap-3.5 sm:grid-cols-3 ${colCount}`}>
+    <div className={`grid gap-3.5 ${kpiGridClass(items.length)}`}>
       {items.map((item, idx) => (
         <KpiCard
           key={`${item.label}-${idx}`}
