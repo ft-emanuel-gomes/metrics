@@ -26,6 +26,11 @@ export interface ArrivalThroughputInput {
   arrival: number;
   /** Cards concluídos (regra da Vazão); null na próxima */
   throughput: number | null;
+  /**
+   * Janela mensal do Kanban ainda aberta (mês vigente): o Arrival é o que entrou até agora, então a taxa usa os dias
+   * corridos até agora (e não a duração inteira do mês, como o escopo planejado de uma sprint).
+   */
+  arrivalToDate?: boolean;
 }
 
 export interface ArrivalThroughputPoint {
@@ -73,15 +78,16 @@ export function buildArrivalThroughput(sprints: ArrivalThroughputInput[], now: D
     if (!s.startDate || !s.endDate) continue;
     const plannedDays = calendarDaysSpan(s.startDate, s.endDate);
     const throughputDays = s.state === "active" ? calendarDaysSpan(s.startDate, Math.min(now.getTime(), new Date(s.endDate).getTime())) : plannedDays;
+    const arrivalDays = s.state === "active" && s.arrivalToDate ? throughputDays : plannedDays;
     const p: ArrivalThroughputPoint = {
       id: s.id,
       name: s.name,
       state: s.state,
       arrival: s.arrival,
       throughput: s.throughput,
-      arrivalDays: round2(plannedDays),
+      arrivalDays: round2(arrivalDays),
       throughputDays: round2(throughputDays),
-      arrivalRate: round2(s.arrival / plannedDays),
+      arrivalRate: round2(s.arrival / arrivalDays),
       throughputRate: s.throughput === null ? null : round2(s.throughput / throughputDays),
       projected: false,
     };

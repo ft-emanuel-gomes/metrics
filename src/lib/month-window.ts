@@ -6,6 +6,7 @@
  */
 
 const BRT_OFFSET_MS = 3 * 3_600_000;
+const MONTH_SHORT = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const MONTH_FULL = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
 export interface MonthWindow {
@@ -15,6 +16,10 @@ export interface MonthWindow {
   endMs: number;
   /** "Dezembro/26" (mesmo rótulo das janelas mensais da Visão Geral) */
   label: string;
+  /** "Dez/26" (eixos de gráfico) */
+  shortLabel: string;
+  /** Número do mês no formato AAAAMM (ex.: 202612), usado como identificador da janela */
+  id: number;
   startIso: string;
   endIso: string;
 }
@@ -30,6 +35,8 @@ export function monthWindowBrt(ms: number): MonthWindow {
     startMs,
     endMs,
     label: `${MONTH_FULL[m]}/${String(y).slice(2)}`,
+    shortLabel: `${MONTH_SHORT[m]}/${String(y).slice(2)}`,
+    id: y * 100 + (m + 1),
     startIso: new Date(startMs).toISOString(),
     endIso: new Date(endMs).toISOString(),
   };
@@ -38,4 +45,11 @@ export function monthWindowBrt(ms: number): MonthWindow {
 /** Mês anterior ao que contém `ms` */
 export function previousMonthWindowBrt(ms: number): MonthWindow {
   return monthWindowBrt(monthWindowBrt(ms).startMs - 1);
+}
+
+/** Mês que fica `n` meses antes do que contém `ms` (n = 1 é o mês anterior) */
+export function monthsBackWindowBrt(ms: number, n: number): MonthWindow {
+  let w = monthWindowBrt(ms);
+  for (let i = 0; i < n; i++) w = monthWindowBrt(w.startMs - 1);
+  return w;
 }

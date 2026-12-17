@@ -97,12 +97,13 @@ export const BOARD_LABEL: Record<BoardId, string> = {
 };
 
 /**
- * Gráficos que dependem de sprint (capacidade, burndown e o escopo do Arrival & Throughput). Em squad Kanban ficam
- * desligados no template, mas podem ser ligados: aparecem com a mensagem de que não há dados, sem quebrar a tela.
+ * Gráficos que dependem de sprint (capacidade e burndown). Em squad Kanban ficam desligados no template, mas podem ser
+ * ligados: aparecem com a mensagem de que não há dados, sem quebrar a tela.
  * Cycle Time e Vazão NÃO dependem de sprint (regra de 18/12/2026): as métricas do Computador de Bordo que os trazem
- * (sprint-metrics e upstream-metrics) valem para o mês vigente em squad Kanban e seguem ligadas no template Kanban.
+ * (sprint-metrics e upstream-metrics) valem para o mês vigente em squad Kanban e seguem ligadas no template Kanban. O
+ * Arrival & Throughput também: no Kanban usa meses (arrival = cards que entram no fluxo no mês).
  */
-export const SPRINT_ONLY_WIDGETS: ReadonlySet<string> = new Set(["sprint-capacity", "burndown", "arrival-throughput"]);
+export const SPRINT_ONLY_WIDGETS: ReadonlySet<string> = new Set(["sprint-capacity", "burndown"]);
 
 /**
  * Big Number de cada gráfico (Visão Geral e Design): o número acompanha o gráfico dele. Ocultar o gráfico oculta o Big

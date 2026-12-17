@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { monthWindowBrt, previousMonthWindowBrt } from "../../src/lib/month-window";
+import { monthWindowBrt, monthsBackWindowBrt, previousMonthWindowBrt } from "../../src/lib/month-window";
 
 const ms = (iso: string) => new Date(iso).getTime();
 
@@ -27,5 +27,21 @@ describe("janela mensal do Kanban (fuso de Brasília)", () => {
   it("fevereiro de ano não bissexto tem 28 dias", () => {
     const w = monthWindowBrt(ms("2027-02-10T12:00:00Z"));
     expect(Math.round((w.endMs - w.startMs + 1) / 86_400_000)).toBe(28);
+  });
+});
+
+describe("janelas dos meses anteriores e identificador", () => {
+  it("rótulo curto, identificador AAAAMM e meses para trás (inclusive a virada do ano)", () => {
+    const w = monthWindowBrt(ms("2026-12-18T15:00:00Z"));
+    expect(w.shortLabel).toBe("Dez/26");
+    expect(w.id).toBe(202612);
+    expect(monthsBackWindowBrt(ms("2026-12-18T15:00:00Z"), 0).id).toBe(202612);
+    expect(monthsBackWindowBrt(ms("2026-12-18T15:00:00Z"), 3).id).toBe(202609);
+    expect(monthsBackWindowBrt(ms("2027-02-10T12:00:00Z"), 3).id).toBe(202611);
+  });
+  it("meses seguidos não se sobrepõem nem deixam intervalo", () => {
+    const a = monthsBackWindowBrt(ms("2026-12-18T15:00:00Z"), 2);
+    const b = monthsBackWindowBrt(ms("2026-12-18T15:00:00Z"), 1);
+    expect(b.startMs).toBe(a.endMs + 1);
   });
 });

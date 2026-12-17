@@ -10,6 +10,7 @@ import { getCacheManager } from "@/cache/cache-manager";
 import { searchAll } from "./jira-burndown";
 import { fetchClosedSprints } from "./jira-sprints";
 import { UPSTREAM_ISSUE_TYPES } from "./jira-search";
+import { monthsBackWindowBrt } from "@/lib/month-window";
 import { brtYmd, buildCfd, buildFunnelDay, daysBetween, type CfdResult, type FlowCard, type FunnelDay } from "@/metrics/flow-cfd";
 
 const CACHE_TTL_S = 600;
@@ -53,7 +54,12 @@ export async function loadFlow(squad: SquadConfig): Promise<CachedFlow> {
   const oldest = [...closed].sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
   const sprintsStart = oldest ? brtYmd(new Date(oldest.startDate).getTime()) : null;
   const ninety = brtYmd(Date.now() - 89 * DAY_MS);
-  const windowStart = sprintsStart && sprintsStart < ninety ? sprintsStart : ninety;
+  let windowStart = sprintsStart && sprintsStart < ninety ? sprintsStart : ninety;
+  // Kanban: o Arrival & Throughput olha os 3 últimos meses fechados + o vigente; a janela cobre desde o início do 3º mês anterior
+  if (squad.methodology === "kanban") {
+    const start = brtYmd(monthsBackWindowBrt(Date.now(), 3).startMs);
+    if (start < windowStart) windowStart = start;
+  }
 
   const jql =
     `project = ${quote(squad.project)} AND issuetype in (${UPSTREAM_ISSUE_TYPES.map(quote).join(", ")}) ` +

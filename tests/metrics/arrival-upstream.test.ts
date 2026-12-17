@@ -92,3 +92,41 @@ describe("Arrival & Throughput rate", () => {
     expect(pts[1]).toMatchObject({ arrivalDays: 14, arrivalRate: 0.5, estimatedDuration: true });
   });
 });
+
+describe("Arrival & Throughput no Kanban: meses no lugar de sprints (18/12/2026)", () => {
+  const month = (id: number, start: string, end: string, arrival: number, throughput: number): ArrivalThroughputInput => ({
+    id, name: String(id), state: "closed", startDate: start, endDate: end, arrival, throughput,
+  });
+
+  it("mês fechado: taxa pela duração do mês; mês vigente: as duas taxas pelos dias corridos até agora", () => {
+    const now = new Date("2026-12-11T15:00:00.000Z"); // 10 dias e 12 h depois do início do mês (01/12 03:00Z)
+    const points = buildArrivalThroughput(
+      [
+        month(202611, "2026-11-01T03:00:00.000Z", "2026-12-01T02:59:59.999Z", 60, 54),
+        { id: 202612, name: "dez", state: "active", startDate: "2026-12-01T03:00:00.000Z", endDate: "2027-01-01T02:59:59.999Z", arrival: 21, throughput: 21, arrivalToDate: true },
+      ],
+      now
+    );
+    const [nov, dez] = points;
+    expect(nov.arrivalDays).toBe(30);
+    expect(nov.arrivalRate).toBe(2); // 60 / 30
+    expect(dez.arrivalDays).toBe(dez.throughputDays); // até agora, não o mês inteiro
+    expect(dez.arrivalDays).toBeCloseTo(10.5, 1);
+    expect(dez.arrivalRate).toBe(2); // 21 / 10,5
+    expect(dez.throughputRate).toBe(2);
+  });
+
+  it("sprint vigente continua com o Arrival pela duração planejada (o escopo da sprint inteira)", () => {
+    const now = new Date("2026-12-08T12:00:00Z");
+    const [p] = buildArrivalThroughput([{ id: 1, name: "S", state: "active", startDate: "2026-12-01T12:00:00Z", endDate: "2026-12-15T12:00:00Z", arrival: 14, throughput: 7 }], now);
+    expect(p.arrivalDays).toBe(14);
+    expect(p.arrivalRate).toBe(1);
+    expect(p.throughputDays).toBe(7);
+    expect(p.throughputRate).toBe(1);
+  });
+
+  it("sem mês seguinte: não há projeção", () => {
+    const points = buildArrivalThroughput([month(202610, "2026-10-01T03:00:00.000Z", "2026-11-01T02:59:59.999Z", 31, 31)]);
+    expect(points.some((p) => p.projected)).toBe(false);
+  });
+});

@@ -35,6 +35,8 @@ export default function ArrivalThroughputChart({ squadSlug, issueType, closedThr
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  // "window" = squad Kanban: meses no lugar de sprints (regra de 18/12/2026)
+  const [kind, setKind] = useState<"sprint" | "window">("sprint");
   const bordoVersion = useBordoVersion(squadSlug);
 
   useEffect(() => {
@@ -44,7 +46,7 @@ export default function ArrivalThroughputChart({ squadSlug, issueType, closedThr
       .then(async (res) => {
         const json = await res.json();
         if (!res.ok) throw new Error(json.message || "Falha ao buscar o Arrival & Throughput");
-        if (!cancelled) { setInputs(json.sprints as ArrivalThroughputInput[]); setUpdatedAt(json.updatedAt ?? null); setError(""); }
+        if (!cancelled) { setInputs(json.sprints as ArrivalThroughputInput[]); setKind(json.kind === "window" ? "window" : "sprint"); setUpdatedAt(json.updatedAt ?? null); setError(""); }
       })
       .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : "Erro ao buscar o Arrival & Throughput"); });
     return () => { cancelled = true; };
@@ -59,7 +61,8 @@ export default function ArrivalThroughputChart({ squadSlug, issueType, closedThr
   const rows: Row[] = useMemo(() => {
     if (!inputs) return [];
     const byId = new Map(closedThroughput.map((c) => [c.id, c.throughput]));
-    const merged = inputs.map((s) => (s.state === "closed" ? { ...s, throughput: byId.get(s.id) ?? null } : s));
+    // Vazão das concluídas: a da Visão Geral (já carregada pela página); sem ela (Kanban), a que o serviço calculou
+    const merged = inputs.map((s) => (s.state === "closed" ? { ...s, throughput: byId.get(s.id) ?? s.throughput ?? null } : s));
     const points = buildArrivalThroughput(merged);
     const lastRealIdx = points.map((p) => !p.projected && p.throughputRate !== null).lastIndexOf(true);
     return points.map((p, i) => ({
@@ -70,6 +73,8 @@ export default function ArrivalThroughputChart({ squadSlug, issueType, closedThr
       tpProj: p.projected ? p.throughputRate : i === lastRealIdx && points.some((x) => x.projected) ? p.throughputRate : null,
     }));
   }, [inputs, closedThroughput]);
+  const isWindow = kind === "window";
+  const hasProjection = rows.some((r) => r.projected);
 
   const arrivalColor = t.series[0];
   const tpColor = t.series[1] ?? t.positive;
@@ -85,16 +90,16 @@ export default function ArrivalThroughputChart({ squadSlug, issueType, closedThr
 
       {!inputs ? (
         <p className="py-10 text-center text-[11px]" style={{ color: error ? "var(--ds-color-content-negative)" : undefined }}>
-          {error || <span className="t-muted">Calculando as taxas das sprints…</span>}
+          {error || <span className="t-muted">{isWindow ? "Calculando as taxas dos meses…" : "Calculando as taxas das sprints…"}</span>}
         </p>
       ) : rows.length === 0 ? (
-        <p className="py-10 text-center text-[11px] t-muted">Sem sprints para comparar.</p>
+        <p className="py-10 text-center text-[11px] t-muted">{isWindow ? "Sem meses para comparar." : "Sem sprints para comparar."}</p>
       ) : (
         <>
           <div className="mb-2 flex flex-wrap items-center gap-4 text-[11px] t-secondary">
             <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 rounded" style={{ background: arrivalColor }} />Arrival rate (entrada)</span>
             <span className="flex items-center gap-1.5"><span className="h-0.5 w-4 rounded" style={{ background: tpColor }} />Throughput rate (saída)</span>
-            <span className="flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed" style={{ borderColor: tpColor }} />Projeção</span>
+            {hasProjection && <span className="flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed" style={{ borderColor: tpColor }} />Projeção</span>}
           </div>
           <div style={{ width: "100%", height: 260 }}>
             <ResponsiveContainer>
@@ -112,7 +117,7 @@ export default function ArrivalThroughputChart({ squadSlug, issueType, closedThr
                         <div style={{ fontWeight: 600, marginBottom: 4 }}>{r.label}</div>
                         <div style={{ color: arrivalColor }}>
                           Arrival: <strong>{fmt(r.arrivalRate)}</strong> itens/dia
-                          <span style={{ color: t.muted }}> · {r.arrival} cards em {fmtDays(r.arrivalDays)} dias{r.estimatedDuration ? " (duração estimada)" : ""}</span>
+                          <span style={{ color: t.muted }}> · {r.arrival} cards em {fmtDays(r.arrivalDays)} dias{r.estimatedDuration ? " (duração estimada)" : ""}{isWindow && r.state === "active" ? " (até agora)" : ""}</span>
                         </div>
                         <div style={{ color: tpColor }}>
                           Throughput: <strong>{fmt(r.throughputRate)}</strong> itens/dia
@@ -133,7 +138,9 @@ export default function ArrivalThroughputChart({ squadSlug, issueType, closedThr
             </ResponsiveContainer>
           </div>
           <p className="mt-2 text-[11px] leading-relaxed t-muted">
-            Arrival = cards que entraram na sprint (comprometidos + adicionados) por dia corrido; Throughput = concluídos pela regra da Vazão por dia corrido (na vigente, até agora). Próxima sprint: cards já planejados e Throughput projetado pela mediana das 3 últimas.
+            {isWindow
+              ? "Arrival = cards que entraram no fluxo no mês (de Business Definition em diante, a mesma conta do CFD) por dia corrido; Throughput = concluídos pela regra da Vazão por dia corrido. No mês vigente, as duas taxas usam os dias corridos até agora."
+              : "Arrival = cards que entraram na sprint (comprometidos + adicionados) por dia corrido; Throughput = concluídos pela regra da Vazão por dia corrido (na vigente, até agora). Próxima sprint: cards já planejados e Throughput projetado pela mediana das 3 últimas."}
           </p>
         </>
       )}

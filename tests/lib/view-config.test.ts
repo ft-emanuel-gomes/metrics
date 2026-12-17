@@ -41,7 +41,9 @@ describe("templates de fábrica", () => {
     expect(kanban.widgets["bordo-downstream"]["sprint-metrics"]).toBe(true);
     expect(kanban.widgets["bordo-upstream"]["upstream-metrics"]).toBe(true);
     // O que é de sprint mesmo (escopo, capacidade e burndown) segue desligado
-    expect([...SPRINT_ONLY_WIDGETS].sort()).toEqual(["arrival-throughput", "burndown", "sprint-capacity"]);
+    expect([...SPRINT_ONLY_WIDGETS].sort()).toEqual(["burndown", "sprint-capacity"]);
+    // Arrival & Throughput também vale no Kanban (meses, arrival = cards que entram no fluxo)
+    expect(kanban.widgets["bordo-upstream"]["arrival-throughput"]).toBe(true);
   });
 
   it("o modelo da squad escolhe o template", () => {

@@ -169,7 +169,7 @@ export async function fetchLiveWindowMetrics(squad: SquadConfig, typeFilter?: (i
  * Cards concluídos numa janela [startMs, endMs] (regra da época e janelas mensais do Kanban): status atual = Concluído,
  * filtro de tipos e última conclusão depois do início da janela, com o histórico completo de status.
  */
-async function fetchCompletedInWindow(
+export async function fetchCompletedInWindow(
   project: string,
   startMs: number,
   endMs: number,
@@ -178,7 +178,7 @@ async function fetchCompletedInWindow(
   // Concluídos no período, sem amarrar a sprint
   const jql =
     `project = "${project}" ` +
-    `AND status CHANGED TO "Concluído" DURING ("${jqlDateTime(startMs)}", "${jqlDateTime(endMs)}") ` +
+    `AND status CHANGED TO "Concluído" DURING ("${jqlDateTime(startMs)}", "${jqlDateTime(endMs + 60_000)}") ` +
     `AND issuetype in (História, Story, Bug, Design, "Technical Debt", Kaizen, Task, Spike) ` +
     `AND status != Cancelado`;
 
@@ -209,7 +209,8 @@ async function fetchCompletedInWindow(
     transitions.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
     // Concluído DEPOIS do início da janela (o JQL trabalha em minutos; o changelog tem a hora exata)
     const doneAt = lastDoneAt(transitions);
-    if (doneAt === null || doneAt < startMs) continue;
+    // Dentro da janela dos dois lados (mês fechado: o card concluído no instante seguinte é do mês seguinte)
+    if (doneAt === null || doneAt < startMs || doneAt > endMs) continue;
     issues.push({
       key: r.key,
       summary: r.fields.summary,

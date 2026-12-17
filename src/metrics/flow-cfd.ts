@@ -176,7 +176,7 @@ const round2 = (v: number) => Math.round(v * 100) / 100;
 const zero = (): Record<CfdColumn, number> => Object.fromEntries(CFD_COLUMNS.map((c) => [c, 0])) as Record<CfdColumn, number>;
 
 /** Primeira entrada do card no fluxo (Business Definition em diante); null = nunca entrou */
-function flowEntryMs(card: FlowCard): number | null {
+export function flowEntryMs(card: FlowCard): number | null {
   const createdMs = new Date(card.created).getTime();
   const initial = card.transitions.length > 0 ? card.transitions[0].fromStatus : card.currentStatus;
   if (cfdColumnOf(initial) !== null) return createdMs;

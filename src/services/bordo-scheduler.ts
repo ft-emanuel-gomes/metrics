@@ -38,8 +38,8 @@ export async function refreshBordoSquad(squad: SquadConfig): Promise<void> {
   const t0 = Date.now();
   setBordoSquadStatus(squad.slug, { running: true });
   const types = DEFAULT_ISSUE_TYPES;
-  // Squad Kanban: Cycle Time e Vazão valem para o mês vigente; Resumo executivo, Capacidade, Burndown e Arrival &
-  // Throughput dependem de sprint e não são atualizados (evita erro a cada ciclo)
+  // Squad Kanban: Cycle Time, Vazão e Arrival & Throughput valem por mês; Resumo executivo, Capacidade e Burndown
+  // dependem de sprint e não são atualizados (evita erro a cada ciclo)
   const kanban = squad.methodology === "kanban";
   const tasks: (() => Promise<unknown>)[] = [
     () => ensureWipAndR2(squad, { refresh: true }),
@@ -50,8 +50,8 @@ export async function refreshBordoSquad(squad: SquadConfig): Promise<void> {
           () => bordoCapacity(squad, types, { refresh: true }),
           () => bordoBurndown(squad, types, "cards", { includePeople: false }, { refresh: true }),
           () => bordoBurndown(squad, types, "cards", { includePeople: true }, { refresh: true }),
-          () => bordoArrival(squad, types, { refresh: true }),
         ]),
+    () => bordoArrival(squad, types, { refresh: true }),
     () => bordoLive(squad, types, { refresh: true }),
     () => bordoUpstream(squad, types, { refresh: true }),
     () => bordoFlow(squad, types, "sprints", { refresh: true }),

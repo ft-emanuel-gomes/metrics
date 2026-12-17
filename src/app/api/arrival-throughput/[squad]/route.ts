@@ -21,7 +21,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const noStore = { "Cache-Control": "no-store" };
   try {
     const { data: sprints, updatedAt } = await bordoArrival(squad, param);
-    return NextResponse.json({ sprints, updatedAt }, { headers: noStore });
+    // Squad Kanban: os pontos são meses (3 fechados + o vigente), não sprints
+    return NextResponse.json({ sprints, kind: squad.methodology === "kanban" ? "window" : "sprint", updatedAt }, { headers: noStore });
   } catch (e) {
     return NextResponse.json({ error: "ARRIVAL_FAILED", message: e instanceof Error ? e.message : "erro" }, { status: 502, headers: noStore });
   }
