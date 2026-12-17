@@ -38,18 +38,25 @@ export async function refreshBordoSquad(squad: SquadConfig): Promise<void> {
   const t0 = Date.now();
   setBordoSquadStatus(squad.slug, { running: true });
   const types = DEFAULT_ISSUE_TYPES;
+  // Squad Kanban: Cycle Time e Vazão valem para o mês vigente; Resumo executivo, Capacidade, Burndown e Arrival &
+  // Throughput dependem de sprint e não são atualizados (evita erro a cada ciclo)
+  const kanban = squad.methodology === "kanban";
   const tasks: (() => Promise<unknown>)[] = [
     () => ensureWipAndR2(squad, { refresh: true }),
-    () => bordoExecutive(squad, types, { refresh: true }),
+    ...(kanban
+      ? []
+      : [
+          () => bordoExecutive(squad, types, { refresh: true }),
+          () => bordoCapacity(squad, types, { refresh: true }),
+          () => bordoBurndown(squad, types, "cards", { includePeople: false }, { refresh: true }),
+          () => bordoBurndown(squad, types, "cards", { includePeople: true }, { refresh: true }),
+          () => bordoArrival(squad, types, { refresh: true }),
+        ]),
     () => bordoLive(squad, types, { refresh: true }),
-    () => bordoCapacity(squad, types, { refresh: true }),
-    () => bordoBurndown(squad, types, "cards", { includePeople: false }, { refresh: true }),
-    () => bordoBurndown(squad, types, "cards", { includePeople: true }, { refresh: true }),
-    () => bordoArrival(squad, types, { refresh: true }),
     () => bordoUpstream(squad, types, { refresh: true }),
     () => bordoFlow(squad, types, "sprints", { refresh: true }),
     () => bordoUpstreamLive(squad, types, { refresh: true }),
-    () => bordoReleaseProgress(squad, { refresh: true }),
+    ...(kanban ? [] : [() => bordoReleaseProgress(squad, { refresh: true })]),
   ];
   const errors: string[] = [];
   // Em sequência: uma falha (ex.: squad sem sprint vigente) não impede as outras leituras
@@ -72,7 +79,7 @@ async function runCycle(): Promise<void> {
   if (sched.running) return;
   sched.running = true;
   try {
-    const squads = (await listSquads()).filter((s) => s.methodology === "sprint");
+    const squads = await listSquads();
     for (const squad of squads) await refreshBordoSquad(squad).catch((e) => console.error(`[bordo] ${squad.slug}:`, e));
     setBordoCycle({ lastCycleAt: new Date().toISOString() });
   } catch (e) {

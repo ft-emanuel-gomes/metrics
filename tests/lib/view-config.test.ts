@@ -35,6 +35,15 @@ describe("templates de fábrica", () => {
     expect(kanban.widgets["visao-geral"]["cycle-time"]).toBe(true);
   });
 
+  it("Cycle Time e Vazão NÃO dependem de sprint: os blocos que os trazem ficam ligados no Kanban (valem para o mês vigente)", () => {
+    expect(SPRINT_ONLY_WIDGETS.has("sprint-metrics")).toBe(false);
+    expect(SPRINT_ONLY_WIDGETS.has("upstream-metrics")).toBe(false);
+    expect(kanban.widgets["bordo-downstream"]["sprint-metrics"]).toBe(true);
+    expect(kanban.widgets["bordo-upstream"]["upstream-metrics"]).toBe(true);
+    // O que é de sprint mesmo (escopo, capacidade e burndown) segue desligado
+    expect([...SPRINT_ONLY_WIDGETS].sort()).toEqual(["arrival-throughput", "burndown", "sprint-capacity"]);
+  });
+
   it("o modelo da squad escolhe o template", () => {
     expect(templateKeyOf("sprint")).toBe("sprint");
     expect(templateKeyOf("kanban")).toBe("kanban");
@@ -48,7 +57,7 @@ describe("herança: template + ajustes da squad", () => {
     expect(cfg.tabs.resumo).toBe(true);
     expect(cfg.widgets["bordo-downstream"].burndown).toBe(true);
     // O resto continua seguindo o template
-    expect(cfg.widgets["bordo-downstream"]["sprint-metrics"]).toBe(false);
+    expect(cfg.widgets["bordo-downstream"]["sprint-capacity"]).toBe(false);
     expect(cfg.tabs.bordo).toBe(true);
   });
 
@@ -98,22 +107,22 @@ describe("validação", () => {
 
 describe("leitura pela tela", () => {
   it("gráficos desligados, abas ligadas e primeira aba de destino", () => {
-    expect([...hiddenWidgetsOf(kanban, "bordo-downstream")].sort()).toEqual(["burndown", "sprint-capacity", "sprint-metrics"]);
+    expect([...hiddenWidgetsOf(kanban, "bordo-downstream")].sort()).toEqual(["burndown", "sprint-capacity"]);
     // Aba aberta está desligada: vai para a primeira ligada; Apuração só se a pessoa pode vê-la
     expect(firstEnabledTab(kanban, true)).toBe("visao-geral");
     const soApuracao = clone(sprint);
     soApuracao.tabs = { "visao-geral": false, bordo: false, resumo: false, apuracao: true };
     expect(firstEnabledTab(soApuracao, true)).toBe("apuracao");
     expect(firstEnabledTab(soApuracao, false)).toBeNull();
-    expect(enabledWidgetCount(kanban, "bordo-downstream")).toBe(2);
+    expect(enabledWidgetCount(kanban, "bordo-downstream")).toBe(3);
   });
 
   it("Bordo Downstream no Kanban: o que sobra se arruma sem buraco; Burndown ligado à mão entra no lugar", () => {
     const shape = (cfg: typeof kanban) =>
       planBoardRows(DEFAULT_BOARDS["bordo-downstream"].map((s) => ({ id: s.id, span: s.span, node: cfg.widgets["bordo-downstream"][s.id] ? s.id : null }))).map((r) => `${r.kind}:${r.items.map((i) => i.id).join("+")}`);
     // WIP Aging sozinho ocupa a linha toda (sem coluna vazia ao lado)
-    expect(shape(kanban)).toEqual(["single:wip-aging", "single:cfd"]);
+    expect(shape(kanban)).toEqual(["single:sprint-metrics", "single:wip-aging", "single:cfd"]);
     const comBurndown = mergeView(kanban, { widgets: { "bordo-downstream": { burndown: true } } });
-    expect(shape(comBurndown)).toEqual(["pair:wip-aging+burndown", "single:cfd"]);
+    expect(shape(comBurndown)).toEqual(["single:sprint-metrics", "pair:wip-aging+burndown", "single:cfd"]);
   });
 });

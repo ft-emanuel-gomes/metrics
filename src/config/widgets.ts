@@ -24,11 +24,11 @@ export const WIDGET_TITLES: Record<string, string> = {
   "evolution-table": "Evolução",
   insights: "Insights",
   "wip-aging": "WIP Aging",
-  "sprint-metrics": "Métricas da sprint vigente",
+  "sprint-metrics": "Cycle Time, Vazão e Eficiência (período vigente)",
   "sprint-capacity": "Capacidade da Sprint",
   burndown: "Burndown",
   cfd: "CFD",
-  "upstream-metrics": "Métricas do Upstream",
+  "upstream-metrics": "Upstream: Cycle Time do PM, Vazão e Estoque (período vigente)",
   "upstream-wip": "WIP Upstream",
   "arrival-throughput": "Arrival & Throughput",
   "cfd-funnel": "CFD e Funil do Upstream",
@@ -97,10 +97,12 @@ export const BOARD_LABEL: Record<BoardId, string> = {
 };
 
 /**
- * Gráficos que dependem de sprint. Em squad Kanban ficam desligados no template, mas podem ser ligados: aparecem
- * com a mensagem de que não há dados, sem quebrar a tela.
+ * Gráficos que dependem de sprint (capacidade, burndown e o escopo do Arrival & Throughput). Em squad Kanban ficam
+ * desligados no template, mas podem ser ligados: aparecem com a mensagem de que não há dados, sem quebrar a tela.
+ * Cycle Time e Vazão NÃO dependem de sprint (regra de 18/12/2026): as métricas do Computador de Bordo que os trazem
+ * (sprint-metrics e upstream-metrics) valem para o mês vigente em squad Kanban e seguem ligadas no template Kanban.
  */
-export const SPRINT_ONLY_WIDGETS: ReadonlySet<string> = new Set(["sprint-metrics", "sprint-capacity", "burndown", "upstream-metrics", "arrival-throughput"]);
+export const SPRINT_ONLY_WIDGETS: ReadonlySet<string> = new Set(["sprint-capacity", "burndown", "arrival-throughput"]);
 
 /**
  * Big Number de cada gráfico (Visão Geral e Design): o número acompanha o gráfico dele. Ocultar o gráfico oculta o Big

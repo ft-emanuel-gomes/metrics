@@ -62,10 +62,12 @@ export default function UpstreamSprintMetrics({ squadSlug, issueType, closedSpri
     return () => clearInterval(id);
   }, [load]);
 
+  // Squad Kanban não tem sprint: Cycle Time do PM e Vazão valem para o mês vigente (regra de 18/12/2026)
+  const isWindow = data?.kind === "window";
   const header = (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 className="text-[11px] font-bold uppercase tracking-wide t-secondary">Upstream — sprint vigente{data ? ` — ${data.sprint.name}` : ""}</h2>
+        <h2 className="text-[11px] font-bold uppercase tracking-wide t-secondary">Upstream — {isWindow ? "período vigente" : "sprint vigente"}{data ? ` — ${data.sprint.name}` : ""}</h2>
         <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
           {data ? `${fmtDayMonth(data.sprint.startDate)} a ${fmtDayMonth(data.sprint.endDate)} · ` : ""}
           ciclo do PM: de Business Definition até liberar o card para Refinamento Técnico
@@ -112,7 +114,7 @@ export default function UpstreamSprintMetrics({ squadSlug, issueType, closedSpri
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Card title="Cycle Time P85 (PM)" value={data.cycleTime.p85 !== null ? String(data.cycleTime.p85) : "—"} unit="dias" waiting={waiting}>
           <p className="mb-1 text-[11px]" style={{ color: "var(--ds-color-content-body)" }}>
-            {data.cycleTime.issueCount} {data.cycleTime.issueCount === 1 ? "card liberado" : "cards liberados"} na sprint
+            {data.cycleTime.issueCount} {data.cycleTime.issueCount === 1 ? "card liberado" : "cards liberados"} {isWindow ? "no mês" : "na sprint"}
           </p>
           {ref && refLine(ref.cycleTimeP85 !== null ? `${ref.cycleTimeP85} dias` : "sem dados")}
         </Card>
@@ -148,19 +150,19 @@ export default function UpstreamSprintMetrics({ squadSlug, issueType, closedSpri
                   color: covered ? "var(--ds-color-feedback-positive-label)" : "var(--ds-color-feedback-alert-label)",
                 }}
               >
-                Cobre {fmt1(coverage)} {coverage === 1 ? "sprint" : "sprints"}
+                Cobre {fmt1(coverage)} {isWindow ? (coverage === 1 ? "mês" : "meses") : coverage === 1 ? "sprint" : "sprints"}
               </span>
             )}
             <span
               className="text-[11px]"
               style={{ color: "var(--ds-color-content-body)" }}
               title={
-                "Cards em Selecionado para Desenvolvimento agora, comparados com a mediana da vazão do Downstream: 3 últimas sprints concluídas + a vigente, que entra depois de 50% dos dias da sprint" +
+                `Cards em Selecionado para Desenvolvimento agora, comparados com a mediana da vazão do Downstream: 3 últimos ${isWindow ? "meses fechados" : "sprints concluídos"} + o ${isWindow ? "mês" : "sprint"} vigente, que entra depois de 50% dos dias` +
                 (downstreamCurrent && !base.includesCurrent ? ` (${downstreamCurrent.name} ainda não passou da metade)` : "")
               }
             >
               {base.median !== null
-                ? `Downstream entrega ${fmt1(base.median)} cards/sprint, mediana (${closedSprintThroughput.length} ${closedSprintThroughput.length === 1 ? "concluída" : "concluídas"}${base.includesCurrent ? " + vigente" : ""})`
+                ? `Downstream entrega ${fmt1(base.median)} cards/${isWindow ? "mês" : "sprint"}, mediana (${closedSprintThroughput.length} ${isWindow ? (closedSprintThroughput.length === 1 ? "mês fechado" : "meses fechados") : closedSprintThroughput.length === 1 ? "concluída" : "concluídas"}${base.includesCurrent ? " + vigente" : ""})`
                 : "Em Selecionado para Desenvolvimento"}
             </span>
           </div>

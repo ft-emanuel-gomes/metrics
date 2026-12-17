@@ -291,9 +291,13 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   const allIssueTypes = ["História", "Bug", "Tech Debt", "Task", "Kaizen", "Spike"];
   const issueTypeParam = issueTypeFilter.length > 0 ? issueTypeFilter.join(",") : undefined;
   // Vazão do Downstream nas sprints concluídas da tela (3 últimas por padrão): base da cobertura do Estoque pronto do Upstream
-  const closedSprintThroughput = data.periodMetrics.filter((p) => p.period.id !== undefined).map((p) => p.throughput.total);
+  // Kanban: não há sprint; as janelas são mensais e a última é o mês corrente (ainda aberto). Os meses fechados fazem o papel
+  // das sprints concluídas (referência e cobertura do Estoque pronto).
+  const isKanbanSquad = squad.methodology === "kanban";
+  const closedPeriods = isKanbanSquad ? data.periodMetrics.slice(0, -1) : data.periodMetrics.filter((p) => p.period.id !== undefined);
+  const closedSprintThroughput = closedPeriods.map((p) => p.throughput.total);
   // Referência do Computador de Bordo: última sprint fechada
-  const lastClosed = data.periodMetrics[data.periodMetrics.length - 1];
+  const lastClosed = isKanbanSquad ? closedPeriods[closedPeriods.length - 1] : data.periodMetrics[data.periodMetrics.length - 1];
   const liveReference = lastClosed
     ? {
         name: lastClosed.period.shortName,

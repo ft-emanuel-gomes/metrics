@@ -10,10 +10,13 @@ import { calculateThroughput, type ThroughputPeriodResult } from "@/metrics/thro
 import { calculatePeriodFlowEfficiency } from "@/metrics/flow-efficiency";
 import { CYCLE_TIME_END_STATUSES } from "@/config/status-mapping";
 import { getMetricRulesAt } from "./metric-rules";
+import { monthWindowBrt } from "@/lib/month-window";
 
 const BRT_OFFSET_MS = 3 * 3_600_000;
 
 export interface LiveSprintMetrics {
+  /** "sprint" = sprint vigente (Scrum); "window" = mês vigente (Kanban). Ausente = sprint. */
+  kind?: "sprint" | "window";
   sprint: { id: number; name: string; startDate: string; endDate: string };
   /** active = sprint vigente; future = a vigente foi concluída e a próxima ainda não começou */
   state: "active" | "future";
@@ -74,6 +77,9 @@ export async function fetchLiveSprintMetrics(
   squad: SquadConfig,
   typeFilter?: (issueType: string) => boolean
 ): Promise<LiveSprintMetrics | null> {
+  // Kanban: não há sprint; Cycle Time e Vazão valem para o mês vigente
+  if (squad.methodology === "kanban") return fetchLiveWindowMetrics(squad, typeFilter);
+
   const empty = {
     cycleTime: { p85: null, issueCount: 0 },
     throughput: { total: 0, byType: [] } as ThroughputPeriodResult,
@@ -122,9 +128,57 @@ export async function fetchLiveSprintMetrics(
   }
 
   // Regra da época (sprint iniciada antes de 01/12/2026): concluídos no período, sem amarrar à sprint
+  const issues = await fetchCompletedInWindow(squad.project, startMs, nowMs + 60_000, typeFilter);
+  const ct = calculateCycleTimeP85(issues, rules);
+  const eff = calculatePeriodFlowEfficiency(issues.map((i) => ({ key: i.key, transitions: i.transitions, issueType: i.issueType })), false, rules);
+  return {
+    sprint: { id: active.id, name: (await getSprintNamer())(active.name, active.startDate), startDate: active.startDate, endDate: active.endDate },
+    state: "active",
+    cycleTime: { p85: ct.p85, issueCount: ct.issueCount },
+    throughput: calculateThroughput(issues),
+    flowEfficiency: { efficiency: eff.issues.length > 0 ? eff.efficiency : null, issueCount: eff.issues.length },
+    asOf: new Date().toISOString(),
+    completed: issues.map((i) => ({ key: i.key, issueType: i.issueType, summary: i.summary })),
+  };
+}
+
+/**
+ * Cycle Time, Vazão e Eficiência do MÊS VIGENTE para squads Kanban (regra de 18/12/2026): essas métricas não dependem
+ * de sprint. Janela = do dia 1 até agora (Brasília), a mesma janela mensal da Visão Geral do Kanban. As regras das
+ * métricas vigentes no início do mês valem para o mês inteiro.
+ */
+export async function fetchLiveWindowMetrics(squad: SquadConfig, typeFilter?: (issueType: string) => boolean): Promise<LiveSprintMetrics> {
+  const nowMs = Date.now();
+  const win = monthWindowBrt(nowMs);
+  const rules = await getMetricRulesAt(new Date(win.startMs));
+  const issues = await fetchCompletedInWindow(squad.project, win.startMs, nowMs + 60_000, typeFilter);
+  const ct = calculateCycleTimeP85(issues, rules);
+  const eff = calculatePeriodFlowEfficiency(issues.map((i) => ({ key: i.key, transitions: i.transitions, issueType: i.issueType })), false, rules);
+  return {
+    kind: "window",
+    sprint: { id: 0, name: win.label, startDate: win.startIso, endDate: win.endIso },
+    state: "active",
+    cycleTime: { p85: ct.p85, issueCount: ct.issueCount },
+    throughput: calculateThroughput(issues),
+    flowEfficiency: { efficiency: eff.issues.length > 0 ? eff.efficiency : null, issueCount: eff.issues.length },
+    asOf: new Date().toISOString(),
+    completed: issues.map((i) => ({ key: i.key, issueType: i.issueType, summary: i.summary })),
+  };
+}
+/**
+ * Cards concluídos numa janela [startMs, endMs] (regra da época e janelas mensais do Kanban): status atual = Concluído,
+ * filtro de tipos e última conclusão depois do início da janela, com o histórico completo de status.
+ */
+async function fetchCompletedInWindow(
+  project: string,
+  startMs: number,
+  endMs: number,
+  typeFilter?: (issueType: string) => boolean
+): Promise<JiraIssueWithChangelog[]> {
+  // Concluídos no período, sem amarrar a sprint
   const jql =
-    `project = "${squad.project}" ` +
-    `AND status CHANGED TO "Concluído" DURING ("${jqlDateTime(startMs)}", "${jqlDateTime(nowMs + 60_000)}") ` +
+    `project = "${project}" ` +
+    `AND status CHANGED TO "Concluído" DURING ("${jqlDateTime(startMs)}", "${jqlDateTime(endMs)}") ` +
     `AND issuetype in (História, Story, Bug, Design, "Technical Debt", Kaizen, Task, Spike) ` +
     `AND status != Cancelado`;
 
@@ -167,15 +221,5 @@ export async function fetchLiveSprintMetrics(
     });
   }
 
-  const ct = calculateCycleTimeP85(issues, rules);
-  const eff = calculatePeriodFlowEfficiency(issues.map((i) => ({ key: i.key, transitions: i.transitions, issueType: i.issueType })), false, rules);
-  return {
-    sprint: { id: active.id, name: (await getSprintNamer())(active.name, active.startDate), startDate: active.startDate, endDate: active.endDate },
-    state: "active",
-    cycleTime: { p85: ct.p85, issueCount: ct.issueCount },
-    throughput: calculateThroughput(issues),
-    flowEfficiency: { efficiency: eff.issues.length > 0 ? eff.efficiency : null, issueCount: eff.issues.length },
-    asOf: new Date().toISOString(),
-    completed: issues.map((i) => ({ key: i.key, issueType: i.issueType, summary: i.summary })),
-  };
+  return issues;
 }

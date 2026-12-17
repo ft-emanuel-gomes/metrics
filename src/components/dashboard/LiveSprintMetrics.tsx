@@ -93,11 +93,13 @@ export default function LiveSprintMetrics({ squadSlug, issueType, reference }: L
     return () => clearInterval(id);
   }, [load]);
 
+  // Squad Kanban não tem sprint: Cycle Time e Vazão valem para o mês vigente (regra de 18/12/2026)
+  const isWindow = data?.kind === "window";
   const header = (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 className="text-[11px] font-bold uppercase tracking-wide t-secondary">
-          Sprint vigente{data ? ` — ${data.sprint.name}` : ""}
+          {isWindow ? "Período vigente" : "Sprint vigente"}{data ? ` — ${data.sprint.name}` : ""}
         </h2>
         {data && (
           <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
@@ -134,7 +136,7 @@ export default function LiveSprintMetrics({ squadSlug, issueType, reference }: L
 
   // Mensagens amigáveis: sprint ainda não iniciada no Jira, ou iniciada sem entregas
   const notStarted = data.state === "future" ? `Aguardando start da sprint (prevista para ${fmtDayMonth(data.sprint.startDate)})` : undefined;
-  const noDeliveries = data.state === "active" && data.throughput.total === 0 ? "Aguardando as primeiras entregas da sprint" : undefined;
+  const noDeliveries = data.state === "active" && data.throughput.total === 0 ? `Aguardando as primeiras entregas ${isWindow ? "do mês" : "da sprint"}` : undefined;
   const waiting = notStarted || noDeliveries;
   const ref = reference;
   const refLine = (text: string) => (
@@ -152,7 +154,7 @@ export default function LiveSprintMetrics({ squadSlug, issueType, reference }: L
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Card title="Cycle Time P85" value={data.cycleTime.p85 !== null ? String(data.cycleTime.p85) : "—"} unit="dias" waiting={waiting}>
           <p className="mb-1 text-[11px]" style={{ color: "var(--ds-color-content-body)" }}>
-            {data.cycleTime.issueCount} {data.cycleTime.issueCount === 1 ? "card concluído" : "cards concluídos"} na sprint
+            {data.cycleTime.issueCount} {data.cycleTime.issueCount === 1 ? "card concluído" : "cards concluídos"} {isWindow ? "no mês" : "na sprint"}
           </p>
           {ref && refLine(ref.cycleTimeP85 !== null ? `${ref.cycleTimeP85} dias` : "sem dados")}
         </Card>
