@@ -67,3 +67,37 @@ export const DEFAULT_BOARDS: Record<BoardId, BoardSlot[]> = {
   "bordo-upstream": [f("upstream-metrics"), h("upstream-wip"), h("arrival-throughput"), f("cfd-funnel")],
   "resumo-executivo": [f("executive-summary")],
 };
+
+// --- Abas, telas e dependência de sprint (configuração por template e por squad, 17/12/2026) ---
+
+/** Abas configuráveis. Replanejados continua bloqueada; Design é uma opção do filtro de Tipos da Visão Geral. */
+export type TabId = "visao-geral" | "bordo" | "resumo" | "apuracao";
+export const TAB_IDS: TabId[] = ["visao-geral", "bordo", "resumo", "apuracao"];
+export const TAB_LABEL: Record<TabId, string> = {
+  "visao-geral": "Visão Geral",
+  bordo: "Computador de Bordo",
+  resumo: "Resumo Executivo",
+  apuracao: "Apuração",
+};
+
+/** Telas de gráficos de cada aba (a Apuração tem conteúdo fixo, sem gráficos configuráveis) */
+export const TAB_BOARDS: Record<TabId, BoardId[]> = {
+  "visao-geral": ["visao-geral", "design"],
+  bordo: ["bordo-downstream", "bordo-upstream"],
+  resumo: ["resumo-executivo"],
+  apuracao: [],
+};
+export const BOARD_IDS: BoardId[] = ["visao-geral", "design", "bordo-downstream", "bordo-upstream", "resumo-executivo"];
+export const BOARD_LABEL: Record<BoardId, string> = {
+  "visao-geral": "Visão Geral",
+  design: "Visão Design (filtro Tipos → Design)",
+  "bordo-downstream": "Computador de Bordo · Downstream",
+  "bordo-upstream": "Computador de Bordo · Upstream",
+  "resumo-executivo": "Resumo Executivo",
+};
+
+/**
+ * Gráficos que dependem de sprint. Em squad Kanban ficam desligados no template, mas podem ser ligados: aparecem
+ * com a mensagem de que não há dados, sem quebrar a tela.
+ */
+export const SPRINT_ONLY_WIDGETS: ReadonlySet<string> = new Set(["sprint-metrics", "sprint-capacity", "burndown", "upstream-metrics", "arrival-throughput"]);

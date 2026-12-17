@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { TabId } from "@/config/widgets";
 
 export type SquadView = "overview" | "bordo" | "resumo" | "design" | "apuracao";
 
@@ -14,6 +15,8 @@ interface SquadViewTabsProps {
   apuracaoOnly?: boolean;
   /** Aba Apuração visível só para administradores e pessoas da lista "Acesso à Apuração" */
   showApuracao?: boolean;
+  /** Abas ligadas para a squad (Central Administrativa → Telas e gráficos); ausente = todas. A aba desligada some do menu. */
+  enabledTabs?: Record<TabId, boolean>;
 }
 
 /**
@@ -25,7 +28,7 @@ interface SquadViewTabsProps {
  * - Replanejados: em construção (bloqueado)
  * Ao trocar de visão o período é mantido; o filtro de tipos volta ao padrão da visão.
  */
-export default function SquadViewTabs({ squadSlug, active, sprints, months, onlyBordo = false, apuracaoOnly = false, showApuracao = true }: SquadViewTabsProps) {
+export default function SquadViewTabs({ squadSlug, active, sprints, months, onlyBordo = false, apuracaoOnly = false, showApuracao = true, enabledTabs }: SquadViewTabsProps) {
   const base = `/dashboard/${encodeURIComponent(squadSlug)}`;
   const href = (view: SquadView) => {
     const qs = new URLSearchParams();
@@ -45,10 +48,10 @@ export default function SquadViewTabs({ squadSlug, active, sprints, months, only
   const tabs: { view: SquadView; label: string }[] = apuracaoOnly
     ? []
     : [
-        { view: "overview", label: "Visão Geral" },
-        { view: "bordo", label: "Computador de Bordo" },
-        { view: "resumo", label: "Resumo Executivo" },
-      ];
+        { view: "overview" as SquadView, label: "Visão Geral" },
+        { view: "bordo" as SquadView, label: "Computador de Bordo" },
+        { view: "resumo" as SquadView, label: "Resumo Executivo" },
+      ].filter((t) => !enabledTabs || enabledTabs[t.view === "overview" ? "visao-geral" : (t.view as TabId)] !== false);
 
   return (
     <nav

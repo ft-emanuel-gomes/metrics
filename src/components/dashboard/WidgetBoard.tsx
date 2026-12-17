@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { planBoardRows } from "@/lib/board-layout";
 import { DEFAULT_BOARDS, type BoardId } from "@/config/widgets";
+import EmptyWidget from "./EmptyWidget";
 
 interface WidgetBoardProps {
   /** Tela (define a ordem padrão e a largura de cada gráfico) */
@@ -24,7 +25,8 @@ export default function WidgetBoard({ board, nodes, hidden }: WidgetBoardProps) 
       node: hidden?.has(slot.id) ? null : (nodes[slot.id] as ReactNode),
     }))
   );
-  if (rows.length === 0) return null;
+  // Nenhum gráfico ligado (ou nenhum com conteúdo): avisa em vez de deixar a tela em branco
+  if (rows.length === 0) return <EmptyWidget message="Nenhum gráfico ligado para esta tela. Ligue os gráficos em Central Administrativa → Telas e gráficos." />;
 
   // O card de cada gráfico cresce até a altura da linha (grow no primeiro elemento), sem esticar o conteúdo dele
   const cell = "flex min-w-0 flex-col [&>*]:grow";

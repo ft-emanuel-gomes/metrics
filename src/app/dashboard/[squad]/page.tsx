@@ -46,6 +46,10 @@ import QualitySpilloverCard from "@/components/dashboard/QualitySpilloverCard";
 import PeriodSelector, { type BordoFlow } from "@/components/dashboard/PeriodSelector";
 import UpstreamSprintMetrics from "@/components/dashboard/UpstreamSprintMetrics";
 import WidgetBoard from "@/components/dashboard/WidgetBoard";
+import EmptyWidget from "@/components/dashboard/EmptyWidget";
+import { resolveViewConfig } from "@/services/view-config";
+import { firstEnabledTab, hiddenWidgetsOf } from "@/lib/view-config";
+import type { TabId } from "@/config/widgets";
 import ExportButton from "@/components/dashboard/ExportButton";
 import AdminDashboardMenu from "@/components/dashboard/AdminDashboardMenu";
 import ThemeToggle from "@/components/ui/ThemeToggle";
@@ -58,7 +62,7 @@ export const dynamic = "force-dynamic";
 
 interface PageProps {
   params: Promise<{ squad: string }>;
-  searchParams: Promise<{ sprints?: string; months?: string; startDate?: string; endDate?: string; issueType?: string; view?: string; fluxo?: string; ocultar?: string }>;
+  searchParams: Promise<{ sprints?: string; months?: string; startDate?: string; endDate?: string; issueType?: string; view?: string; fluxo?: string }>;
 }
 
 export default async function DashboardPage({ params, searchParams }: PageProps) {
@@ -74,9 +78,15 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   if (accessLevel === "none") {
     notFound(); // Sem permissão — tratar como não encontrado
   }
+  // Telas e gráficos desta squad: template do modelo (Scrum ou Kanban) + ajustes da squad (Central Administrativa)
+  const viewCfg = await resolveViewConfig(squad);
+  const baseUrl = `/dashboard/${encodeURIComponent(slug)}`;
   // Lista "Acesso à Apuração": só a aba Apuração; qualquer outra visão volta para ela
   const apuracaoOnly = accessLevel === "apuracao";
-  const showApuracao = canViewApuracao(session, slug);
+  // A aba Apuração precisa da permissão da pessoa E de estar ligada para a squad
+  const showApuracao = canViewApuracao(session, slug) && viewCfg.tabs.apuracao;
+  // Só tem acesso à Apuração e ela está desligada nesta squad: não há o que mostrar (evita redirecionar em círculo)
+  if (apuracaoOnly && !viewCfg.tabs.apuracao) notFound();
   // Apuração restrita: quem não é admin nem está na lista volta para a visão da squad
   if (resolvedSearch.view === "apuracao" && !showApuracao) redirect(`/dashboard/${encodeURIComponent(slug)}`);
   if (apuracaoOnly && resolvedSearch.view !== "apuracao") redirect(`/dashboard/${encodeURIComponent(slug)}?view=apuracao`);
@@ -107,9 +117,13 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   const isLive = isBordo || isResumo;
   // Filtro "Fluxo" do Computador de Bordo: Downstream (execução e entrega) é o padrão; Upstream = preparação e entrada
   const bordoFlow: BordoFlow = resolvedSearch.fluxo === "upstream" ? "upstream" : "downstream";
-  // Prévia do administrador (?ocultar=id1,id2): esconde gráficos para ver a tela se reorganizar sem buracos. A
-  // configuração por squad (templates Scrum e Kanban) substitui isto na próxima etapa. Ids em src/config/widgets.ts.
-  const hiddenWidgets = new Set(session.isAdmin ? (resolvedSearch.ocultar ?? "").split(",").map((s) => s.trim()).filter(Boolean) : []);
+  // Aba desligada para esta squad (Central Administrativa → Telas e gráficos): a URL dela leva à primeira aba ligada
+  const tabNow: TabId = isDesignMode ? "visao-geral" : resolvedSearch.view === "bordo" ? "bordo" : resolvedSearch.view === "resumo" ? "resumo" : resolvedSearch.view === "apuracao" ? "apuracao" : "visao-geral";
+  if (!apuracaoOnly && !viewCfg.tabs[tabNow]) {
+    const target = firstEnabledTab(viewCfg, showApuracao);
+    if (!target) notFound();
+    redirect(target === "visao-geral" ? baseUrl : `${baseUrl}?view=${target}`);
+  }
   // Apuração (?view=apuracao): consolidado da release encerrada; não precisa montar a Visão Geral
   if (resolvedSearch.view === "apuracao") {
     return (
@@ -124,7 +138,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
             <div className="no-print absolute inset-y-0 right-0 flex items-center gap-2"><ThemeToggle /></div>
           </div>
           <div className="mt-4 flex">
-            <SquadViewTabs squadSlug={slug} active="apuracao" apuracaoOnly={apuracaoOnly} />
+            <SquadViewTabs squadSlug={slug} active="apuracao" apuracaoOnly={apuracaoOnly} enabledTabs={viewCfg.tabs} />
           </div>
           <ReleaseAssessmentView squadSlug={slug} />
         </div>
@@ -140,7 +154,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
   try {
     data = await loadDashboardData(squad, { sprintIds: requestedSprintIds, months: requestedMonths, issueTypes: issueTypeFilter });
   } catch (error) {
-    if (error instanceof NoClosedSprintsError && squad.methodology === "sprint" && (await fetchOpenSprints(squad.boardId).catch(() => ({ active: null }))).active) {
+    if (error instanceof NoClosedSprintsError && squad.methodology === "sprint" && viewCfg.tabs.bordo && (await fetchOpenSprints(squad.boardId).catch(() => ({ active: null }))).active) {
       // Regra: com sprint vigente, o Computador de Bordo já funciona (tempo real); a Visão Geral volta após a 1ª sprint concluída
       if (!isLive) redirect(`/dashboard/${encodeURIComponent(slug)}?view=bordo`);
       const { wipRaw, r2Raw } = await ensureWipAndR2(squad);
@@ -307,7 +321,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
         {/* Espaçamento padrão de 16px entre blocos (título, abas, filtros, conteúdo), o mesmo gap-4 dos cards.
             Textos de apoio (período apurado, última atualização) ficam a 8px do bloco a que pertencem. */}
         <div className="mt-4 flex">
-          <SquadViewTabs squadSlug={slug} active={isBordo ? "bordo" : isResumo ? "resumo" : "overview"} sprints={resolvedSearch.sprints} months={resolvedSearch.months} onlyBordo={noClosedSprints} showApuracao={showApuracao} />
+          <SquadViewTabs squadSlug={slug} active={isBordo ? "bordo" : isResumo ? "resumo" : "overview"} sprints={resolvedSearch.sprints} months={resolvedSearch.months} onlyBordo={noClosedSprints} showApuracao={showApuracao} enabledTabs={viewCfg.tabs} />
         </div>
         {(!isLive || noClosedSprints) && (
         <div className="mt-4">
@@ -345,7 +359,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
               <div className="mt-4">
                 <WidgetBoard
                   board="resumo-executivo"
-                  hidden={hiddenWidgets}
+                  hidden={hiddenWidgetsOf(viewCfg, "resumo-executivo")}
                   nodes={{ "executive-summary": <SprintExecutive squadSlug={slug} issueType={issueTypeParam} releaseProgress={data.r2Progress} /> }}
                 />
               </div>
@@ -354,7 +368,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
               <div className="mt-4">
                 <WidgetBoard
                   board="bordo-upstream"
-                  hidden={hiddenWidgets}
+                  hidden={hiddenWidgetsOf(viewCfg, "bordo-upstream")}
                   nodes={{
                     "upstream-metrics": <UpstreamSprintMetrics squadSlug={slug} issueType={issueTypeParam} closedSprintThroughput={closedSprintThroughput} />,
                     "upstream-wip": <UpstreamWipCard squadSlug={slug} issueType={issueTypeParam} percentiles={data.percentiles} />,
@@ -377,7 +391,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
               <div className="mt-4">
                 <WidgetBoard
                   board="bordo-downstream"
-                  hidden={hiddenWidgets}
+                  hidden={hiddenWidgetsOf(viewCfg, "bordo-downstream")}
                   nodes={{
                     "sprint-metrics": <LiveSprintMetrics squadSlug={slug} issueType={issueTypeParam} reference={liveReference} />,
                     "sprint-capacity": <SprintCapacityBar squadSlug={slug} issueType={issueTypeParam} />,
@@ -412,7 +426,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
             <div className="mt-4">
               <WidgetBoard
                 board={isDesignMode ? "design" : "visao-geral"}
-                hidden={hiddenWidgets}
+                hidden={hiddenWidgetsOf(viewCfg, isDesignMode ? "design" : "visao-geral")}
                 nodes={{
                   // Calendário da Release (sprints da release ativa; estado atual do Jira)
                   "release-calendar": data.releaseCalendar ? <ReleaseCalendarBar calendar={data.releaseCalendar} /> : null,
@@ -422,11 +436,13 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
                   "throughput-donuts": <ThroughputDonuts periodMetrics={data.periodMetrics} />,
                   occupation: <OccupationBars periodMetrics={data.periodMetrics} teamSize={displayTeamSize} />,
                   "flow-efficiency": <FlowEfficiencyBars periodMetrics={data.periodMetrics} />,
-                  // Sem Transbordo (squad que não é de sprint) e sem bugs, não há o que mostrar: o gráfico não ocupa espaço
+                  // Ligado, mas sem Transbordo (squad que não é de sprint) e sem bugs: mostra o aviso, nunca um buraco
                   "quality-spillover":
                     squad.methodology === "sprint" || data.bugsQuality.length > 0 ? (
                       <QualitySpilloverCard periodMetrics={data.periodMetrics} bugsQuality={data.bugsQuality} bugCycleTimes={bugCycleTimes} showSpillover={squad.methodology === "sprint"} />
-                    ) : null,
+                    ) : (
+                      <EmptyWidget title="Transbordo e Qualidade" message="Sem dados: o Transbordo só existe em squad de sprint e não há bugs no período." />
+                    ),
                   percentiles: <PercentilesBars {...data.percentiles} />,
                   forecast: <ForecastCards forecast={data.forecast} />,
                   "evolution-table": <EvolutionTable evolution={data.evolution} periods={data.periods} />,
