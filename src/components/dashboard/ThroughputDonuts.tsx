@@ -58,7 +58,7 @@ export default function ThroughputDonuts({ periodMetrics }: ThroughputDonutsProp
   return (
     <div className="theme-section relative flex flex-col">
       <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary mb-3">
-        Vazão por sprint — por tipo
+        Vazão — por tipo
       </h3>
       <div className="flex flex-1 flex-col items-center justify-center">
       <div className="flex items-start justify-center gap-8">

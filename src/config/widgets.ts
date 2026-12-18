@@ -13,9 +13,9 @@ export type BoardId = "visao-geral" | "design" | "bordo-downstream" | "bordo-ups
 export const WIDGET_TITLES: Record<string, string> = {
   "release-calendar": "Calendário da Release",
   kpis: "Indicadores (KPIs)",
-  "cycle-time": "Cycle Time por sprint",
+  "cycle-time": "Cycle Time (P50 e P85)",
   "throughput-vs-cycle-time": "Vazão × Cycle Time",
-  "throughput-donuts": "Vazão por sprint",
+  "throughput-donuts": "Vazão (por tipo)",
   occupation: "Ocupação",
   "flow-efficiency": "Eficiência de fluxo",
   spillover: "Transbordo (comprometido × concluído)",
