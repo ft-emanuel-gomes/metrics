@@ -5,11 +5,14 @@ import { useChartTheme } from "@/lib/use-chart-theme";
 import { movingAverage, readTrend } from "@/lib/trend-reading";
 import type { BugCycleTimePeriod } from "@/services/bug-cycle-time";
 import TrendVerdictBadge from "./TrendVerdictBadge";
+import { periodWords } from "@/lib/period-words";
 
 interface BugCycleTimeChartProps {
   data: BugCycleTimePeriod[];
   /** Dentro de outro card (sem moldura própria). Sozinho, o gráfico é um card (regra de 18/12/2026). */
   embedded?: boolean;
+  /** Squad Kanban: os períodos são meses. */
+  kanban?: boolean;
 }
 
 interface Row {
@@ -46,7 +49,7 @@ function coverageNote(days: number[], p85: number | null): string | null {
  * Uma coluna de Bug e uma de Sub-bug por sprint, lado a lado, cada uma com o seu P85 dentro.
  * A linha tracejada e o selo de tendência usam o P85 de bugs e sub-bugs juntos.
  */
-export default function BugCycleTimeChart({ data, embedded = false }: BugCycleTimeChartProps) {
+export default function BugCycleTimeChart({ data, embedded = false, kanban }: BugCycleTimeChartProps) {
   const t = useChartTheme();
   const totals = data.map((p) => p.all.p85);
   const trend = movingAverage(totals, 3);
@@ -89,7 +92,7 @@ export default function BugCycleTimeChart({ data, embedded = false }: BugCycleTi
           Cycle Time de correção — bugs e sub-bugs (P85, dias corridos)
           <MetricTooltip text="Tempo, em dias corridos, entre o início do trabalho no defeito e a conclusão, calculado pelo changelog do Jira. P85: 85% dos defeitos foram corrigidos em até esse prazo." />
         </h3>
-        <TrendVerdictBadge reading={reading} unit="vs média das sprints anteriores" />
+        <TrendVerdictBadge reading={reading} unit={periodWords(kanban).previousAvg} />
       </div>
 
       <div style={{ width: "100%", height: 220 }}>

@@ -446,11 +446,11 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
                     kpiItemsFor(data.kpis, isDesignMode, overviewHidden).length > 0 ? (
                       <KpiCards kpis={data.kpis} squad={slug} availableSprints={availableSprints} isDesignMode={isDesignMode} hiddenWidgets={overviewHidden} />
                     ) : null,
-                  "cycle-time": <CycleTimeChart periodMetrics={data.periodMetrics} stakeholderNote={data.stakeholderNote} />,
+                  "cycle-time": <CycleTimeChart periodMetrics={data.periodMetrics} stakeholderNote={data.stakeholderNote} kanban={isKanbanSquad} />,
                   "throughput-vs-cycle-time": <ThroughputVsCycleTime periodMetrics={data.periodMetrics} />,
                   "throughput-donuts": <ThroughputDonuts periodMetrics={data.periodMetrics} />,
                   occupation: <OccupationBars periodMetrics={data.periodMetrics} teamSize={displayTeamSize} />,
-                  "flow-efficiency": <FlowEfficiencyBars periodMetrics={data.periodMetrics} />,
+                  "flow-efficiency": <FlowEfficiencyBars periodMetrics={data.periodMetrics} kanban={isKanbanSquad} />,
                   // Transbordo só existe em squad de sprint; no Kanban ligado mostra o aviso
                   spillover:
                     squad.methodology === "sprint" ? (
@@ -460,7 +460,7 @@ export default async function DashboardPage({ params, searchParams }: PageProps)
                     ),
                   // Qualidade e Cycle Time de correção somem quando não há dado (regra do responsável)
                   quality: hasQualityData(data.bugsQuality) ? <BugsQuality data={data.bugsQuality} /> : null,
-                  "bug-cycle-time": hasBugCycleTimeData(bugCycleTimes) ? <BugCycleTimeChart data={bugCycleTimes} /> : null,
+                  "bug-cycle-time": hasBugCycleTimeData(bugCycleTimes) ? <BugCycleTimeChart data={bugCycleTimes} kanban={isKanbanSquad} /> : null,
                   percentiles: <PercentilesBars {...data.percentiles} />,
                   forecast: <ForecastCards forecast={data.forecast} />,
                   "evolution-table": <EvolutionTable evolution={data.evolution} periods={data.periods} />,

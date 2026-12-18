@@ -4,10 +4,13 @@ import type { PeriodMetrics } from "@/adapters/types";
 import { useChartTheme } from "@/lib/use-chart-theme";
 import { movingAverage, percentileCeil, readTrend } from "@/lib/trend-reading";
 import TrendVerdictBadge from "./TrendVerdictBadge";
+import { periodWords } from "@/lib/period-words";
 
 interface CycleTimeChartProps {
   periodMetrics: PeriodMetrics[];
   stakeholderNote?: string;
+  /** Squad Kanban: os períodos são meses. */
+  kanban?: boolean;
 }
 
 /**
@@ -15,7 +18,7 @@ interface CycleTimeChartProps {
  * com tendência (média móvel de 3 do P85). A distância entre P50 e P85 indica
  * cards que travam (cauda longa).
  */
-export default function CycleTimeChart({ periodMetrics, stakeholderNote }: CycleTimeChartProps) {
+export default function CycleTimeChart({ periodMetrics, stakeholderNote, kanban }: CycleTimeChartProps) {
   const t = useChartTheme();
   const p85 = periodMetrics.map((p) => p.cycleTime.p85);
   const trend = movingAverage(p85, 3);
@@ -47,7 +50,7 @@ export default function CycleTimeChart({ periodMetrics, stakeholderNote }: Cycle
         <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">
           Cycle Time — comportamento (dias corridos)
         </h3>
-        <TrendVerdictBadge reading={reading} unit="vs média das sprints anteriores" />
+        <TrendVerdictBadge reading={reading} unit={periodWords(kanban).previousAvg} />
       </div>
       <div style={{ width: "100%", height: 240 }}>
         <ResponsiveContainer>

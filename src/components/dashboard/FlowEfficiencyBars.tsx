@@ -4,8 +4,11 @@ import type { PeriodMetrics } from "@/adapters/types";
 import { useChartTheme } from "@/lib/use-chart-theme";
 import { movingAverage, readTrend } from "@/lib/trend-reading";
 import TrendVerdictBadge from "./TrendVerdictBadge";
+import { periodWords } from "@/lib/period-words";
 
 interface FlowEfficiencyBarsProps {
+  /** Squad Kanban: os períodos são meses. */
+  kanban?: boolean;
   periodMetrics: PeriodMetrics[];
 }
 
@@ -26,7 +29,7 @@ interface Row {
  * Colunas = eficiência da sprint (verde quando atinge a meta de 70%, roxo quando abaixo);
  * linha tracejada = tendência (média móvel de 3 sprints); linha verde = meta de 70%.
  */
-export default function FlowEfficiencyBars({ periodMetrics }: FlowEfficiencyBarsProps) {
+export default function FlowEfficiencyBars({ periodMetrics, kanban }: FlowEfficiencyBarsProps) {
   const t = useChartTheme();
   const avgs = periodMetrics.map((p) => Math.round(p.flowEfficiency.efficiency));
   const trend = movingAverage(avgs, 3);
@@ -45,7 +48,7 @@ export default function FlowEfficiencyBars({ periodMetrics }: FlowEfficiencyBars
   return (
     <div className="theme-section">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-        <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">Eficiência de fluxo — por sprint</h3>
+        <h3 className="text-[11px] font-bold uppercase tracking-wide t-secondary">Eficiência de fluxo — por {periodWords(kanban).per}</h3>
         <div className="flex shrink-0 items-center gap-1.5">
           <TrendVerdictBadge reading={reading} unit="vs média anterior" />
           <span className="rounded-full px-2.5 py-1 text-[10px] font-bold" style={{ background: "var(--ds-color-feedback-positive-surface)", color: "var(--ds-color-feedback-positive-label)" }}>
