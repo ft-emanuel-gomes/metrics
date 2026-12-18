@@ -29,12 +29,21 @@ interface JiraPersonView {
 
 const fmt = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
-type Tab = "capacidade" | "squads" | "value-streams" | "apuracao" | "gerais" | "regras" | "telas" | "logs";
+type Tab = "capacidade" | "squads" | "value-streams" | "gerais" | "logs";
+/** Submenu de "Configurações gerais". */
+type GeneralSub = "horas" | "apuracao" | "regras" | "telas";
+const GENERAL_SUBS: { id: GeneralSub; label: string }[] = [
+  { id: "horas", label: "Horas por dia" },
+  { id: "apuracao", label: "Acesso à Apuração" },
+  { id: "regras", label: "Regras das métricas" },
+  { id: "telas", label: "Telas e gráficos" },
+];
 
 /** Abas da Central Administrativa: Capacidade e Configurações gerais (Entrega 1); Squads e Value streams (Entrega 2). */
 export default function AdminCentral({ squads: initialSquads, initialSquad }: { squads: SquadOption[]; initialSquad?: string }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("capacidade");
+  const [generalSub, setGeneralSub] = useState<GeneralSub>("horas");
   // Squads ativas do seletor da Capacidade: recarregadas quando o cadastro muda
   const [squads, setSquads] = useState(initialSquads);
   const [squad, setSquad] = useState(initialSquad ?? initialSquads[0]?.slug ?? "");
@@ -64,10 +73,7 @@ export default function AdminCentral({ squads: initialSquads, initialSquad }: { 
           { id: "capacidade", label: "Capacidade" },
           { id: "squads", label: "Squads" },
           { id: "value-streams", label: "Value streams" },
-          { id: "apuracao", label: "Acesso à Apuração" },
           { id: "gerais", label: "Configurações gerais" },
-          { id: "regras", label: "Regras das métricas" },
-          { id: "telas", label: "Telas e gráficos" },
           { id: "logs", label: "Logs e acessos" },
         ].map((t) => (
           <button
@@ -106,10 +112,33 @@ export default function AdminCentral({ squads: initialSquads, initialSquad }: { 
         ))}
       {tab === "squads" && <SquadsPanel onChanged={onRegistryChanged} />}
       {tab === "value-streams" && <ValueStreamsPanel onChanged={onRegistryChanged} />}
-      {tab === "apuracao" && <ApuracaoAccessPanel />}
-      {tab === "gerais" && <GlobalSettingsPanel />}
-      {tab === "regras" && <MetricRulesPanel />}
-      {tab === "telas" && <ViewsPanel />}
+      {tab === "gerais" && (
+        <div>
+          {/* Submenu: tudo que é configuração global fica dentro de Configurações gerais */}
+          <div className="mb-4 flex flex-wrap gap-1 border-b pb-2" style={{ borderColor: "var(--ds-color-container-divider-section)" }} role="tablist" aria-label="Configurações gerais">
+            {GENERAL_SUBS.map((s) => (
+              <button
+                key={s.id}
+                role="tab"
+                aria-selected={generalSub === s.id}
+                onClick={() => setGeneralSub(s.id)}
+                className="rounded-md px-3 py-1 text-[12px] font-semibold transition"
+                style={
+                  generalSub === s.id
+                    ? { background: "var(--ds-color-feedback-primary-surface)", color: "var(--ds-color-feedback-primary-label)" }
+                    : { color: "var(--ds-color-content-body)" }
+                }
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+          {generalSub === "horas" && <GlobalSettingsPanel />}
+          {generalSub === "apuracao" && <ApuracaoAccessPanel />}
+          {generalSub === "regras" && <MetricRulesPanel />}
+          {generalSub === "telas" && <ViewsPanel />}
+        </div>
+      )}
       {tab === "logs" && <AccessLogPanel />}
     </div>
   );
